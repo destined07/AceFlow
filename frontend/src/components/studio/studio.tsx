@@ -214,7 +214,10 @@ export function Studio() {
             Overview
           </Link>
           <span className="rounded-full bg-muted px-3 py-1.5 text-foreground">Studio</span>
-          <span className="px-3 py-1.5" title="Phase 2 — not implemented">
+          <Link href="/graphs" className="px-3 py-1.5 hover:text-foreground">
+            Graph pages
+          </Link>
+          <span className="px-3 py-1.5" title="Phase 3 — not implemented">
             Practice
           </span>
         </nav>
@@ -315,6 +318,16 @@ export function Studio() {
                         {summary.node_count} nodes · {summary.document_filename ?? "no document"}
                       </span>
                     </button>
+                    {summary.published_version_number != null ? (
+                      <Link
+                        href={`/graphs/${encodeURIComponent(summary.id)}`}
+                        aria-label={`Explore published graph ${summary.title}`}
+                        className="mt-2 flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-primary transition-colors hover:border-primary/40"
+                      >
+                        Explore published v{summary.published_version_number}
+                        <span aria-hidden>→</span>
+                      </Link>
+                    ) : null}
                   </li>
                 ))}
               </ul>

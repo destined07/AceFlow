@@ -9,8 +9,10 @@ boundaries, threat model, and the decisions later phases must not quietly break.
 
 > Status: Phase 1 implements `users`, `sessions`, `jobs`, syllabus documents and
 > page provenance, versioned curriculum graphs, the graph generation job, the
-> deterministic validator, and the `/studio` review UI. The learner overlay
-> below remains a target schema; no learner tables exist yet.
+> deterministic validator, and the `/studio` review UI. Phase 2 adds read-only
+> published-graph navigation and dedicated concept pages without changing that
+> schema. The learner overlay below remains a target schema; no learner tables
+> exist yet.
 
 ## 1. System shape
 
@@ -53,7 +55,7 @@ Rules:
 6. Every node and prerequisite edge has provenance: a source span or an
    explicit `origin = user`.
 
-### Curriculum schema (Phase 1)
+### Curriculum schema (Phase 1; unchanged in Phase 2)
 
 ```
 source_documents
@@ -101,8 +103,9 @@ Invariants enforced in code before anything is stored:
   configurable but never unbounded.
 - Every analyst node/edge points to a span that resolves to the normalized
   extracted text. A span that does not resolve rejects the item.
-- Shared graphs are read-only snapshots in v1. Collaborative editing is not a
-  Phase 1 feature.
+- Published graphs are read-only snapshots. Phase 2 reads only the version named
+  by `published_version_id`; creating a new draft never changes what learners see.
+  Collaborative editing is not implemented.
 
 ### Target learner overlay
 
@@ -319,6 +322,36 @@ Explicitly not in Phase 1: learner state, tutoring, quizzes, BKT/mastery,
 recommendations, Manim, revision scheduling, analytics, sharing, or collaborative
 editing. Phase 2 requires separate authorization.
 
+## 10c. Phase 2 scope and gate
+
+Implemented now:
+
+- Owner-scoped `GET /api/graphs/{graph_id}/published`, `GET
+  /api/graphs/{graph_id}/concepts`, and `GET
+  /api/graphs/{graph_id}/concepts/{concept_id}`. All three resolve the published
+  version explicitly via `published_version_id`, not the current draft.
+- A single concept-detail DTO carries the node, module/top-level unit context,
+  module position, source document, original source span/page, accepted
+  prerequisite/dependent relations with rationale and provenance, sibling
+  previous/next links, and graph node count. The UI does not invent explanations.
+- Search accepts case-insensitive title/description queries, optional module
+  scoping, and a bounded `limit` (1–200). Unknown modules, concepts, graphs, and
+  unpublished graphs return 404.
+- Reads reuse the existing owner-scoped graph loader and eager-load versions,
+  document, nodes, spans, and only the accepted edges attached to the requested
+  concept. No learner overlay table or second source of truth was introduced.
+- `/graphs` lists published versions; `/graphs/[graphId]` renders the React Flow
+  explorer with search, module focus, selection, directional edge styling, fit /
+  reset / focus controls, and prerequisite-dependent highlighting.
+- `/learn/[graphId]/[conceptId]` is a directly loadable, refresh-safe concept
+  page with provenance, relationship navigation, module position, and return to
+  the graph with the selected concept encoded in the URL.
+
+Explicitly not in Phase 2: lesson/explanation generation, quizzes, tutoring,
+conversational learning, mastery/BKT, recommendations, revision scheduling,
+analytics, Manim, sharing, and collaborative editing. Phase 3 requires separate
+authorization.
+
 ## 11. Decisions
 
 1. **SQLite now, Postgres later.** The schema uses portable types and a
@@ -335,8 +368,13 @@ editing. Phase 2 requires separate authorization.
    silently producing an empty graph.
 7. **Manim is optional.** The core graph/tutor/quiz loop must work without
    Docker; rendering is a capability, not a dependency.
+8. **Learning reads pin to the published version.** A draft is for review only;
+   published navigation must not silently change when someone starts editing.
+9. **Provenance is the only explanation source in Phase 2.** The concept page
+   shows recorded descriptions, source quotes, and accepted-edge rationale. It
+   never fabricates teaching content.
 
-## 12. Open questions for Phase 1
+## 12. Open questions for later phases
 
 - Concept granularity: target 20–150 concepts; define merge/split rules from
   real syllabi before tuning prompts.

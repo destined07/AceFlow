@@ -214,7 +214,10 @@ def current_version(graph: CurriculumGraph) -> GraphVersion | None:
 def load_graph(session: Session, graph_id: str, owner_id: str) -> CurriculumGraph:
     graph = session.scalar(
         select(CurriculumGraph)
-        .options(selectinload(CurriculumGraph.versions))
+        .options(
+            selectinload(CurriculumGraph.versions),
+            selectinload(CurriculumGraph.document),
+        )
         .where(CurriculumGraph.id == graph_id, CurriculumGraph.owner_id == owner_id)
     )
     if graph is None:

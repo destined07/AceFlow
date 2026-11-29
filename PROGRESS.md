@@ -2,10 +2,65 @@
 
 Updated: 2026-11-30
 
+## Phase 2 — interactive concept graph and learning workspace
+
+Status: implementation complete and verified. Stopping at the Phase 2 gate;
+Phase 3 requires explicit authorization.
+
+### Done
+
+- [x] Owner-scoped `GET /api/graphs/{graph_id}/published` always reads the
+      published version, even after a new draft is created and edited.
+- [x] Owner-scoped concept search, module filtering, and single-concept detail
+      endpoints. Detail returns only published data: description, module context,
+      original source span/page, accepted prerequisites and dependents with edge
+      rationale/provenance, graph position, and sibling previous/next links.
+- [x] Stable 404s for unpublished graphs, foreign graphs, unknown modules,
+      missing/malformed concept ids, and incomplete relationships; bounded search
+      limits and no new learner-state tables.
+- [x] `GraphExplorer` on `/graphs/[graphId]`: React Flow pan/zoom, fit, reset,
+      focus selected concept, directional hierarchy/prerequisite edges, search,
+      module filtering, node selection, related-concept highlighting, clear
+      state, and a working link to the dedicated concept page.
+- [x] `/learn/[graphId]/[conceptId]`: direct URL and refresh support, syllabus
+      evidence, why the concept exists as recorded in the graph, prerequisite and
+      dependent navigation, module position, previous/next links, related
+      concepts, and return to the graph with the concept selected.
+- [x] No fabricated explanations, metrics, progress, or learning content; all
+      displayed text and relationships come from the published graph API.
+- [x] 5 backend Phase 2 tests, 5 new frontend unit tests, and a real-API
+      Playwright journey covering login → published graph → search → select →
+      learning page → prerequisite navigation → return to graph.
+
+### Verification actually run
+
+| Command | Result |
+| --- | --- |
+| `cd backend && uv run ruff check .` | passed |
+| `cd backend && uv run ruff format --check .` | passed |
+| `cd backend && uv run pytest` | **50 passed** |
+| `cd backend && uv run alembic upgrade head` (temp DB) | passed |
+| `cd backend && uv run alembic check` | "No new upgrade operations detected" |
+| `cd backend && uv run alembic downgrade base` (temp DB) | passed |
+| `npm --prefix frontend run lint` | passed |
+| `npm --prefix frontend run typecheck` | passed |
+| `npm --prefix frontend run test -- --run` | **17 passed** |
+| `npm --prefix frontend run build` | passed (`/`, `/studio`, `/graphs`, `/graphs/[graphId]`, `/learn/[graphId]/[conceptId]`) |
+| `npm run test:e2e` | **3 passed** (home + Phase 1 studio + Phase 2 learning journey) |
+
+### Not run / incomplete
+
+- Docker remains unavailable locally; compose/build checks were not run.
+- Postgres was not exercised locally; these checks used SQLite.
+- Live OpenRouter was not re-run in Phase 2; the key remains server-side in the
+  gitignored root `.env` and is never sent to the browser.
+- Phase 3+ features are explicitly out of scope: lesson explanations, quizzes,
+  tutoring, mastery/BKT, recommendations, revision scheduling, analytics,
+  Manim, and conversational learning.
+
 ## Phase 1 — syllabus ingestion and concept graphs
 
-Status: implementation complete and verified. Stopping at the Phase 1 gate;
-Phase 2 requires explicit authorization.
+Status: implementation complete and verified; Phase 2 builds on this commit.
 
 ### Done
 
@@ -77,8 +132,9 @@ Phase 2 requires explicit authorization.
 - Docker remains unavailable on this machine; compose/build checks are still not run.
 - Live OpenRouter was exercised manually once with synthetic text; it is not part
   of CI and no provider key is tracked.
-- Phase 2+ features are explicitly out of scope: learner state, tutoring, quizzes,
-  BKT/mastery, recommendations, Manim, revision scheduling, analytics, sharing.
+- Phase 2 is complete above; Phase 3+ features remain out of scope here: learner
+  state, tutoring, quizzes, BKT/mastery, recommendations, Manim, revision
+  scheduling, analytics, sharing.
 
 ## Phase 0 — foundation
 

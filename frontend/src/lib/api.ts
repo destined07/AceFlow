@@ -131,6 +131,40 @@ export type GraphSummaryOut = {
   updated_at: string;
 };
 
+export type ConceptSummary = {
+  id: string;
+  kind: ConceptKind;
+  title: string;
+  parent_id: string | null;
+  module_id: string | null;
+  order_index: number;
+};
+
+export type ConceptRelation = {
+  edge_id: string;
+  edge_status: EdgeStatus;
+  rationale: string;
+  source_span: SourceSpan | null;
+  concept: ConceptSummary;
+};
+
+export type ConceptDetail = {
+  graph_id: string;
+  graph_title: string;
+  version: VersionOut;
+  document: DocumentBrief | null;
+  concept: NodeOut;
+  module: ConceptSummary | null;
+  module_concepts: ConceptSummary[];
+  module_position: number;
+  module_size: number;
+  prerequisites: ConceptRelation[];
+  dependents: ConceptRelation[];
+  previous: ConceptSummary | null;
+  next: ConceptSummary | null;
+  graph_node_count: number;
+};
+
 export type GraphOut = {
   id: string;
   title: string;
@@ -335,6 +369,33 @@ export async function listGraphs(): Promise<GraphSummaryOut[]> {
 
 export async function getGraph(graphId: string): Promise<GraphOut> {
   return request<GraphOut>(`/api/graphs/${encodeURIComponent(graphId)}`);
+}
+
+export async function getPublishedGraph(graphId: string): Promise<GraphOut> {
+  return request<GraphOut>(`/api/graphs/${encodeURIComponent(graphId)}/published`);
+}
+
+export async function searchConcepts(
+  graphId: string,
+  options: { query?: string; moduleId?: string; limit?: number } = {},
+): Promise<ConceptSummary[]> {
+  const params = new URLSearchParams();
+  if (options.query?.trim()) params.set("query", options.query.trim());
+  if (options.moduleId) params.set("module_id", options.moduleId);
+  if (options.limit) params.set("limit", String(options.limit));
+  const query = params.toString();
+  return request<ConceptSummary[]>(
+    `/api/graphs/${encodeURIComponent(graphId)}/concepts${query ? `?${query}` : ""}`,
+  );
+}
+
+export async function getConceptDetail(
+  graphId: string,
+  conceptId: string,
+): Promise<ConceptDetail> {
+  return request<ConceptDetail>(
+    `/api/graphs/${encodeURIComponent(graphId)}/concepts/${encodeURIComponent(conceptId)}`,
+  );
 }
 
 export async function validateGraph(graphId: string): Promise<ValidationOut> {

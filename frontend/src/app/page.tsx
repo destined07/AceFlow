@@ -47,8 +47,8 @@ const foundation: FoundationItem[] = [
 
 const phases = [
   ["0", "Foundation", "done"],
-  ["1", "Syllabus → graph", "now"],
-  ["2", "Graph + concept pages", "queued"],
+  ["1", "Syllabus → graph", "done"],
+  ["2", "Graph + concept pages", "now"],
   ["3", "Teaching + quizzes", "queued"],
   ["4", "Learner model", "queued"],
   ["5", "Manim visualiser", "queued"],
@@ -76,9 +76,9 @@ export default function Home() {
           <Link href="/studio" className="px-3 py-1.5 hover:text-foreground">
             Studio
           </Link>
-          <span className="px-3 py-1.5" title="Phase 2 — not implemented">
+          <Link href="/graphs" className="px-3 py-1.5 hover:text-foreground">
             Graph pages
-          </span>
+          </Link>
           <span className="px-3 py-1.5" title="Phase 3 — not implemented">
             Practice
           </span>
@@ -92,7 +92,7 @@ export default function Home() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-primary">
             <Sparkles className="size-3.5" />
-            Phase 1 · syllabus → graph
+            Phase 2 · graph + concept pages
           </div>
 
           <h1 className="mt-6 max-w-2xl text-balance text-5xl font-semibold leading-[1.02] tracking-[-0.045em] sm:text-6xl">
@@ -103,8 +103,8 @@ export default function Home() {
           </h1>
 
           <p className="mt-6 max-w-xl text-pretty text-base leading-7 text-muted-foreground">
-            Phase 1 is live: turn a syllabus into a prerequisite-aware concept graph, review the
-            model proposal, validate it, and publish a version. Teaching, quizzes, and learner
+            Phase 2 is live: open a published syllabus graph, search and select concepts, follow
+            prerequisite links, and inspect syllabus provenance. Teaching, quizzes, and learner
             mastery are planned for later phases and are not implemented yet.
           </p>
 
@@ -140,7 +140,7 @@ export default function Home() {
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
                   system check
                 </p>
-                <p className="mt-1 text-sm font-medium">Phase 1 services</p>
+                <p className="mt-1 text-sm font-medium">Phase 2 services</p>
               </div>
               <span className="rounded-full border border-border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
                 local
@@ -189,7 +189,8 @@ export default function Home() {
           </div>
           <p className="max-w-md text-sm leading-6 text-muted-foreground">
             Phase 0 is complete: a clean build, a real job boundary, a deterministic fake model, and
-            a written trust model. Phase 1 builds the syllabus-to-graph workflow on top of it.
+            a written trust model. Phases 1 and 2 add the syllabus workflow and published graph
+            navigation on top of it.
           </p>
         </div>
 
@@ -271,7 +272,7 @@ export default function Home() {
           <span className="text-foreground">AceFlow</span> · Plan, Visualise, and Ace.
         </p>
         <p className="font-mono text-[10px] uppercase tracking-[0.14em]">
-          phase 1 · syllabus → graph · no fabricated metrics
+          phase 2 · graph + concept pages · no fabricated metrics
         </p>
       </footer>
     </main>

@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..graph.proposal import ConceptKind
 
+EdgeStatus = Literal["proposed", "accepted", "rejected"]
+
 
 class ValidationIssueOut(BaseModel):
     code: str
@@ -48,7 +50,7 @@ class EdgeOut(BaseModel):
     rationale: str
     confidence: float
     origin: Literal["analyst", "user"]
-    status: Literal["proposed", "accepted", "rejected"]
+    status: EdgeStatus
     source_span: SourceSpanOut | None
 
 
@@ -87,6 +89,46 @@ class GraphSummaryOut(BaseModel):
     published_version_number: int | None
     node_count: int
     updated_at: datetime
+
+
+class ConceptSummaryOut(BaseModel):
+    """Lightweight concept reference for search, relationships, and navigation."""
+
+    id: str
+    kind: ConceptKind
+    title: str
+    parent_id: str | None
+    module_id: str | None
+    order_index: int
+
+
+class ConceptRelationOut(BaseModel):
+    """An accepted prerequisite edge as seen from one of its endpoints."""
+
+    edge_id: str
+    edge_status: EdgeStatus
+    rationale: str
+    source_span: SourceSpanOut | None
+    concept: ConceptSummaryOut
+
+
+class ConceptDetailOut(BaseModel):
+    """Published concept context for the dedicated learning page."""
+
+    graph_id: str
+    graph_title: str
+    version: VersionOut
+    document: DocumentBrief | None
+    concept: NodeOut
+    module: ConceptSummaryOut | None
+    module_concepts: list[ConceptSummaryOut]
+    module_position: int
+    module_size: int
+    prerequisites: list[ConceptRelationOut]
+    dependents: list[ConceptRelationOut]
+    previous: ConceptSummaryOut | None
+    next: ConceptSummaryOut | None
+    graph_node_count: int
 
 
 class NodeCreateIn(BaseModel):

@@ -6,16 +6,18 @@ AceFlow turns a syllabus into a prerequisite-aware concept graph, teaches each
 concept, and recommends what to learn or revise next from evidence of mastery.
 The concept graph is the central object. Completion is not mastery.
 
-> **Status: Phase 1 — syllabus ingestion and concept graphs.** The API, worker,
-> LLM boundary, auth, owner-scoped syllabus documents, deterministic graph
-> validation, versioned graph review, and `/studio` UI are implemented.
-> No learner state, quizzes, mastery, recommendations, Manim, or eval results
-> are claimed yet.
+> **Status: Phase 2 — interactive concept graph and learning workspace.** The
+> Phase 1 ingestion/review pipeline is intact, and published graphs are now
+> explorable through `/graphs/[graphId]` with search, filtering, relationship
+> highlighting, and dedicated `/learn/[graphId]/[conceptId]` pages backed by
+> syllabus provenance. No learner state, quizzes, mastery, recommendations,
+> Manim, or eval results are claimed yet.
 
 ![AceFlow Phase 0 home](docs/screenshots/phase0-home.png)
 
 *Phase 0 screenshot: Next.js production server + FastAPI on port 8010. It proves
-the original shell only; see `/studio` for the Phase 1 workflow.*
+the original shell only; see `/studio` for the Phase 1 workflow and `/graphs` for
+Phase 2 published-graph navigation.*
 
 ## Why this shape
 
@@ -51,11 +53,13 @@ same table. Sharing and collaborative editing are not implemented.
 | LLM | `LLMClient`, deterministic `FakeLLMClient`, OpenRouter-compatible client | `backend/tests/test_fake_llm.py`, `test_openai_compat.py` |
 | Trust | Strict proposal schemas, deterministic DAG/hierarchy/span validation, prompt-injection tests, redacted traces | `backend/tests/test_phase1_validation.py`, `test_phase1_api.py` |
 | Graph | Versioned draft/published graphs, review, editing, immutable published versions, owner isolation | `backend/tests/test_phase1_api.py` |
-| Web | Next.js App Router, Tailwind, Geist, runtime health card, `/studio` graph workflow | `frontend` build, Vitest, Playwright |
+| Published reads | Owner-scoped published graph, concept search/filter, and concept detail with provenance and navigation | `backend/tests/test_phase2_api.py` |
+| Web | Next.js App Router, Tailwind, Geist, runtime health card, `/studio` review, `/graphs` exploration, `/learn` concept pages | `frontend` build, Vitest, Playwright |
 | CI | Backend, frontend, E2E, compose build jobs | `.github/workflows/ci.yml` |
 
-Not yet implemented: learner model, quizzes, tutoring, recommendations, Manim,
-assessments, eval report, packaging, sharing/collaborative editing.
+Not yet implemented: learner model, lesson explanations, quizzes, tutoring,
+recommendations, Manim, assessments, revision scheduling, analytics, eval report,
+packaging, sharing/collaborative editing.
 
 ## Quick start
 
@@ -73,6 +77,7 @@ Open:
 
 - Web: <http://localhost:3000>
 - Studio: <http://localhost:3000/studio>
+- Published graphs: <http://localhost:3000/graphs>
 - API docs: <http://localhost:8000/docs>
 - Health: <http://localhost:8000/api/health>
 

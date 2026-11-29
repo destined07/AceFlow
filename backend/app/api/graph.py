@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -29,6 +29,9 @@ from ..models import (
     new_id,
 )
 from ..schemas.graph import (
+    ConceptDetailOut,
+    ConceptRelationOut,
+    ConceptSummaryOut,
     DocumentBrief,
     EdgeCreateIn,
     EdgeOut,
@@ -79,10 +82,101 @@ def _span_out(span: SourceSpan | None) -> SourceSpanOut | None:
     )
 
 
+def _node_out(node: ConceptNode) -> NodeOut:
+    return NodeOut(
+        id=node.id,
+        kind=node.kind,  # type: ignore[arg-type]
+        title=node.title,
+        description=node.description,
+        parent_id=node.parent_id,
+        confidence=node.confidence,
+        origin=node.origin,  # type: ignore[arg-type]
+        order_index=node.order_index,
+        source_span=_span_out(node.source_span),
+    )
+
+
+def _published_version_or_404(graph: CurriculumGraph) -> GraphVersion:
+    version = published_version(graph)
+    if version is None or version.status != "published":
+        raise HTTPException(status_code=404, detail="Published graph not found")
+    return version
+
+
+def _published_nodes(session: Session, version_id: str) -> list[ConceptNode]:
+    return list(
+        session.scalars(
+            select(ConceptNode)
+            .options(selectinload(ConceptNode.source_span))
+            .where(ConceptNode.graph_version_id == version_id)
+            .order_by(ConceptNode.order_index, ConceptNode.created_at, ConceptNode.id)
+        ).all()
+    )
+
+
+def _node_sort_key(node: ConceptNode) -> tuple[int, object, str, str]:
+    return (node.order_index, node.created_at, node.title.casefold(), node.id)
+
+
+def _module_ids(by_id: dict[str, ConceptNode]) -> dict[str, str]:
+    """Map every concept to its top-level unit, without relying on foreign keys."""
+    result: dict[str, str] = {}
+    for node in by_id.values():
+        cursor = node
+        seen: set[str] = set()
+        while cursor.id not in seen:
+            seen.add(cursor.id)
+            if cursor.kind == "unit" or cursor.parent_id is None or cursor.parent_id not in by_id:
+                result[node.id] = cursor.id
+                break
+            cursor = by_id[cursor.parent_id]
+        else:
+            # Defensive fallback for a corrupt cycle; published graphs are validated.
+            result[node.id] = cursor.id
+    return result
+
+
+def _concept_depths(by_id: dict[str, ConceptNode]) -> dict[str, int]:
+    memo: dict[str, int] = {}
+
+    def depth(node_id: str, visiting: frozenset[str]) -> int:
+        if node_id in memo:
+            return memo[node_id]
+        if node_id in visiting:
+            return 0
+        node = by_id.get(node_id)
+        if node is None or node.parent_id is None:
+            value = 0
+        else:
+            value = depth(node.parent_id, visiting | {node_id}) + 1
+        memo[node_id] = value
+        return value
+
+    for node_id in by_id:
+        depth(node_id, frozenset())
+    return memo
+
+
+def _concept_summary(node: ConceptNode, module_id: str | None) -> ConceptSummaryOut:
+    return ConceptSummaryOut(
+        id=node.id,
+        kind=node.kind,  # type: ignore[arg-type]
+        title=node.title,
+        parent_id=node.parent_id,
+        module_id=module_id,
+        order_index=node.order_index,
+    )
+
+
 def _graph_out(
-    session: Session, graph: CurriculumGraph, user_id: str, settings: Settings
+    session: Session,
+    graph: CurriculumGraph,
+    user_id: str,
+    settings: Settings,
+    *,
+    version: GraphVersion | None = None,
 ) -> GraphOut:
-    version = current_version(graph)
+    version = version or current_version(graph)
     if version is None:
         raise HTTPException(status_code=404, detail="Graph has no versions")
     nodes = list(
@@ -132,20 +226,7 @@ def _graph_out(
             published_at=version.published_at,
             created_at=version.created_at,
         ),
-        nodes=[
-            NodeOut(
-                id=node.id,
-                kind=node.kind,  # type: ignore[arg-type]
-                title=node.title,
-                description=node.description,
-                parent_id=node.parent_id,
-                confidence=node.confidence,
-                origin=node.origin,  # type: ignore[arg-type]
-                order_index=node.order_index,
-                source_span=_span_out(node.source_span),
-            )
-            for node in nodes
-        ],
+        nodes=[_node_out(node) for node in nodes],
         edges=[
             EdgeOut(
                 id=edge.id,
@@ -270,6 +351,10 @@ def list_graphs(
     graphs = list(
         session.scalars(
             select(CurriculumGraph)
+            .options(
+                selectinload(CurriculumGraph.versions),
+                selectinload(CurriculumGraph.document),
+            )
             .where(CurriculumGraph.owner_id == user.id)
             .order_by(CurriculumGraph.updated_at.desc())
         ).all()
@@ -314,6 +399,158 @@ def get_graph(
     settings: Settings = request.app.state.settings
     graph = _graph_or_404(session, graph_id, user.id)
     return _graph_out(session, graph, user.id, settings)
+
+
+@router.get("/{graph_id}/published", response_model=GraphOut)
+def get_published_graph(
+    graph_id: str,
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(db_session),
+) -> GraphOut:
+    """Load the immutable published version for the learning workspace."""
+    settings: Settings = request.app.state.settings
+    graph = _graph_or_404(session, graph_id, user.id)
+    version = _published_version_or_404(graph)
+    return _graph_out(session, graph, user.id, settings, version=version)
+
+
+@router.get("/{graph_id}/concepts", response_model=list[ConceptSummaryOut])
+def search_concepts(
+    graph_id: str,
+    query: str | None = Query(default=None, max_length=200),
+    module_id: str | None = Query(default=None, max_length=36),
+    limit: int = Query(default=100, ge=1, le=200),
+    user: User = Depends(current_user),
+    session: Session = Depends(db_session),
+) -> list[ConceptSummaryOut]:
+    """Search published concepts by title/description, optionally within one module."""
+    graph = _graph_or_404(session, graph_id, user.id)
+    version = _published_version_or_404(graph)
+    nodes = _published_nodes(session, version.id)
+    by_id = {node.id: node for node in nodes}
+    modules = _module_ids(by_id)
+
+    if module_id is not None:
+        if module_id not in set(modules.values()):
+            raise HTTPException(status_code=404, detail="Module not found in this graph")
+        nodes = [node for node in nodes if modules[node.id] == module_id]
+
+    needle = query.strip().casefold() if query else ""
+    if needle:
+        nodes = [
+            node
+            for node in nodes
+            if needle in node.title.casefold() or needle in node.description.casefold()
+        ]
+    return [_concept_summary(node, modules[node.id]) for node in nodes[:limit]]
+
+
+@router.get("/{graph_id}/concepts/{concept_id}", response_model=ConceptDetailOut)
+def get_concept_detail(
+    graph_id: str,
+    concept_id: str,
+    user: User = Depends(current_user),
+    session: Session = Depends(db_session),
+) -> ConceptDetailOut:
+    """Return one published concept with all context needed to study and navigate."""
+    graph = _graph_or_404(session, graph_id, user.id)
+    version = _published_version_or_404(graph)
+    nodes = _published_nodes(session, version.id)
+    by_id = {node.id: node for node in nodes}
+    concept = by_id.get(concept_id)
+    if concept is None:
+        raise HTTPException(status_code=404, detail="Concept not found in this graph")
+
+    modules = _module_ids(by_id)
+    depths = _concept_depths(by_id)
+    summaries = {node.id: _concept_summary(node, modules[node.id]) for node in nodes}
+    module_id = modules[concept.id]
+    module_nodes = sorted(
+        (node for node in nodes if modules[node.id] == module_id),
+        key=lambda node: (depths[node.id], _node_sort_key(node)),
+    )
+    module_position = next(
+        index + 1 for index, node in enumerate(module_nodes) if node.id == concept.id
+    )
+
+    siblings = sorted(
+        (node for node in nodes if node.parent_id == concept.parent_id),
+        key=_node_sort_key,
+    )
+    sibling_index = next(index for index, node in enumerate(siblings) if node.id == concept.id)
+    previous = siblings[sibling_index - 1] if sibling_index > 0 else None
+    next_node = siblings[sibling_index + 1] if sibling_index + 1 < len(siblings) else None
+
+    edges = list(
+        session.scalars(
+            select(ConceptEdge)
+            .options(selectinload(ConceptEdge.source_span))
+            .where(
+                ConceptEdge.graph_version_id == version.id,
+                ConceptEdge.status == "accepted",
+                or_(
+                    ConceptEdge.prerequisite_node_id == concept.id,
+                    ConceptEdge.dependent_node_id == concept.id,
+                ),
+            )
+            .order_by(ConceptEdge.created_at, ConceptEdge.id)
+        ).all()
+    )
+
+    def relation(edge: ConceptEdge, other_id: str) -> ConceptRelationOut:
+        other = by_id.get(other_id)
+        if other is None:
+            raise HTTPException(status_code=404, detail="Concept relationship is incomplete")
+        return ConceptRelationOut(
+            edge_id=edge.id,
+            edge_status=edge.status,  # type: ignore[arg-type]
+            rationale=edge.rationale,
+            source_span=_span_out(edge.source_span),
+            concept=summaries[other.id],
+        )
+
+    prerequisites = [
+        relation(edge, edge.prerequisite_node_id)
+        for edge in edges
+        if edge.dependent_node_id == concept.id
+    ]
+    dependents = [
+        relation(edge, edge.dependent_node_id)
+        for edge in edges
+        if edge.prerequisite_node_id == concept.id
+    ]
+
+    return ConceptDetailOut(
+        graph_id=graph.id,
+        graph_title=graph.title,
+        version=VersionOut(
+            id=version.id,
+            version_number=version.version_number,
+            status=version.status,  # type: ignore[arg-type]
+            published_at=version.published_at,
+            created_at=version.created_at,
+        ),
+        document=(
+            DocumentBrief(
+                id=graph.document.id,
+                filename=graph.document.filename,
+                page_count=graph.document.page_count,
+            )
+            if graph.document is not None
+            else None
+        ),
+        concept=_node_out(concept),
+        module=summaries.get(module_id),
+        module_concepts=[summaries[node.id] for node in module_nodes],
+        module_position=module_position,
+        module_size=len(module_nodes),
+        prerequisites=prerequisites,
+        dependents=dependents,
+        previous=summaries[previous.id] if previous else None,
+        next=summaries[next_node.id] if next_node else None,
+        graph_node_count=len(nodes),
+    )
 
 
 @router.post("/{graph_id}/draft", response_model=GraphOut)

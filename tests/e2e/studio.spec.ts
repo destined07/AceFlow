@@ -70,7 +70,7 @@ test("studio: real syllabus ingestion, generation, review, publish, and draft", 
   await page.getByRole("button", { name: "Ingest syllabus" }).click();
   await expect(page.locator('[aria-label="Extraction metadata"]')).toBeVisible();
   await expect(page.getByText("Characters")).toBeVisible();
-  await expect(page.getByText("Pages")).toBeVisible();
+  await expect(page.getByText("Pages", { exact: true })).toBeVisible();
 
   // Queue generation and poll the real job until the graph appears.
   await page.getByLabel("Graph title (optional)").fill("Phase 1 algebra graph");

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("homepage renders the AceFlow foundation, phase 1 status, and reads the real API", async ({
+test("homepage renders the AceFlow foundation, phase 2 status, and reads the real API", async ({
   page,
 }) => {
   await page.goto("/");
@@ -8,7 +8,7 @@ test("homepage renders the AceFlow foundation, phase 1 status, and reads the rea
   await expect(page).toHaveTitle(/AceFlow/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("A syllabus in.");
   await expect(page.getByText("Plan, Visualise, and Ace.").first()).toBeVisible();
-  await expect(page.getByText("Phase 1 · syllabus → graph", { exact: true })).toBeVisible();
+  await expect(page.getByText("Phase 2 · graph + concept pages", { exact: true })).toBeVisible();
   await expect(page.getByText("Phase 0 · foundation", { exact: true })).toBeVisible();
   await expect(page.getByText("Phase 0 is complete:", { exact: false })).toBeVisible();
 

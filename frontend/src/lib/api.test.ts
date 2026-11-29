@@ -7,13 +7,16 @@ import {
   deleteEdge,
   fetchHealth,
   generateGraph,
+  getConceptDetail,
   getJob,
+  getPublishedGraph,
   ingestPdf,
   ingestText,
   login,
   logout,
   parseJobError,
   register,
+  searchConcepts,
   updateEdge,
   updateNode,
   type JobOut,
@@ -91,6 +94,26 @@ describe("api client", () => {
     fetchMock.mockResolvedValueOnce(response({ id: "e1" }));
     await updateEdge("g1", "e1", { status: "accepted" });
     expect(fetchMock.mock.calls[2]?.[0]).toBe(`${API_URL}/api/graphs/g1/edges/e1`);
+  });
+
+  it("loads published graph, concept detail, and bounded search with encoded ids", async () => {
+    fetchMock.mockResolvedValueOnce(response({ id: "g/1", version: { status: "published" } }));
+    await getPublishedGraph("g/1");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${API_URL}/api/graphs/g%2F1/published`);
+
+    fetchMock.mockResolvedValueOnce(response({ graph_id: "g1", concept: { id: "c/1" } }));
+    await getConceptDetail("g1", "c/1");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${API_URL}/api/graphs/g1/concepts/c%2F1`);
+
+    fetchMock.mockResolvedValueOnce(response([{ id: "n1" }]));
+    await searchConcepts("g/1", { query: "  QUADRATIC  ", moduleId: "m/1", limit: 10 });
+    const url = new URL(String(fetchMock.mock.calls[2]?.[0]));
+    expect(url.pathname).toBe("/api/graphs/g%2F1/concepts");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      query: "QUADRATIC",
+      module_id: "m/1",
+      limit: "10",
+    });
   });
 
   it("sends credentials on reads and returns a 204 as undefined", async () => {
