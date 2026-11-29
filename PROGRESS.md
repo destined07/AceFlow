@@ -45,6 +45,10 @@ Updated: 2026-11-30
 | `make test` | passed (backend + frontend + E2E) |
 | `make dev API_PORT=8010 WEB_PORT=3010` | API + web + worker started |
 | enqueue `ping` then worker | job `succeeded`, result `{"pong": ...}` |
+| fresh clone + `make setup` | passed |
+| fresh clone + `make test` | passed (18 backend, 2 frontend, 1 E2E) |
+| fresh clone + `make build` | passed |
+| `make eval` | exits 2 with "not implemented until Phase 7" |
 
 ### Not run / incomplete
 
@@ -56,7 +60,8 @@ Updated: 2026-11-30
 - **Auth endpoints/UI:** primitives only; no login/registration routes yet.
 - **Phase 1–8:** not started. No syllabus has been processed, no graph exists,
   no learner model, no quiz, no Manim render, no eval results.
-- **CI:** workflow written but not executed on GitHub from this machine.
+- **CI:** workflow written but not executed on GitHub from this machine. Its
+  compose-build job has therefore not run either.
 - **Screenshot:** `docs/screenshots/phase0-home.png` was captured from a real
   production Next.js server with the real FastAPI health endpoint running. It is
   not a mock; it is also not evidence of Phase 1+ features.
