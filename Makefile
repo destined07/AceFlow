@@ -52,7 +52,7 @@ dev: migrate
 	(cd backend && ACEFLOW_CORS_ORIGINS=http://localhost:$(WEB_PORT) uv run uvicorn app.main:app --reload --port $(API_PORT)) & API=$$!; \
 	(cd backend && uv run python -m app.worker) & WORKER=$$!; \
 	(cd frontend && NEXT_PUBLIC_API_URL=http://localhost:$(API_PORT) npm run dev -- -p $(WEB_PORT)) & WEB=$$!; \
-	trap 'kill $$API $$WORKER $$WEB 2>/dev/null' INT TERM EXIT; \
+	trap 'kill -TERM -- -$$API -$$WORKER -$$WEB 2>/dev/null' INT TERM EXIT; \
 	wait
 
 eval:
