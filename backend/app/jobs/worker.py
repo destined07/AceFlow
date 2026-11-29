@@ -9,20 +9,54 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from ..config import get_settings
-from ..db import create_db_engine, init_db
+from ..config import Settings, get_settings
+from ..db import create_db_engine, create_session_factory, init_db
+from ..graph.validation import GraphValidationError
+from ..llm import build_llm_client
+from ..llm.base import LLMClient
 from ..tracing import TraceLogger, digest_text, preview_text
+from .context import JobContext
 from .handlers import HANDLERS
 from .queue import claim_job, complete_job, fail_job, requeue_expired
 
 
-def _payload_preview(payload: dict[str, Any]) -> str:
+def _payload_preview(job_type: str, payload: dict[str, Any]) -> str:
+    # Graph titles are user input; keep them out of trace previews.
+    if job_type == "graph.generate":
+        safe = {key: ("[redacted]" if key == "title" else value) for key, value in payload.items()}
+        payload = safe
     return preview_text(json.dumps(payload, ensure_ascii=False, sort_keys=True))
 
 
-async def process_one(engine, tracer: TraceLogger, worker_id: str) -> bool:
+def _build_context(
+    engine,
+    tracer: TraceLogger,
+    settings: Settings,
+    llm: LLMClient,
+    job_id: str = "",
+) -> JobContext:
+    return JobContext(
+        engine=engine,
+        session_factory=create_session_factory(engine),
+        llm=llm,
+        settings=settings,
+        tracer=tracer,
+        job_id=job_id,
+    )
+
+
+async def process_one(
+    engine,
+    tracer: TraceLogger,
+    worker_id: str,
+    *,
+    llm: LLMClient | None = None,
+    settings: Settings | None = None,
+) -> bool:
     """Claim and process one job. Returns False when the queue is empty."""
-    job = claim_job(engine, lease_seconds=get_settings().job_lease_seconds)
+    settings = settings or get_settings()
+    llm = llm or build_llm_client(settings, tracer)
+    job = claim_job(engine, lease_seconds=settings.job_lease_seconds)
     if job is None:
         return False
 
@@ -35,12 +69,19 @@ async def process_one(engine, tracer: TraceLogger, worker_id: str) -> bool:
             "job_type": job["type"],
             "attempt": job["attempts"],
             "payload_sha256": digest_text(json.dumps(job["payload"], sort_keys=True)),
-            "payload_preview": _payload_preview(job["payload"]),
+            "payload_preview": _payload_preview(job["type"], job["payload"]),
         }
     )
+    claim_token = job["claim_token"]
     handler = HANDLERS.get(job["type"])
     if handler is None:
-        fail_job(engine, job["id"], f"unknown job type: {job['type']}", retryable=False)
+        fail_job(
+            engine,
+            job["id"],
+            f"unknown job type: {job['type']}",
+            retryable=False,
+            claim_token=claim_token,
+        )
         tracer.log(
             {
                 "kind": "job_failed",
@@ -53,10 +94,28 @@ async def process_one(engine, tracer: TraceLogger, worker_id: str) -> bool:
         )
         return True
 
+    context = _build_context(engine, tracer, settings, llm, job["id"])
     try:
-        result = await handler(job["payload"])
+        result = await handler(job["payload"], context)
+    except GraphValidationError as exc:
+        error = json.dumps(exc.as_dict(), ensure_ascii=False)
+        status = fail_job(engine, job["id"], error, retryable=False, claim_token=claim_token)
+        tracer.log(
+            {
+                "kind": "job_failed",
+                "worker_id": worker_id,
+                "job_id": job["id"],
+                "job_type": job["type"],
+                "status": status,
+                "error": "graph_validation_failed",
+                "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+            }
+        )
+        return True
     except Exception as exc:
-        status = fail_job(engine, job["id"], f"{type(exc).__name__}: {exc}")
+        status = fail_job(
+            engine, job["id"], f"{type(exc).__name__}: {exc}", claim_token=claim_token
+        )
         tracer.log(
             {
                 "kind": "job_failed",
@@ -70,7 +129,7 @@ async def process_one(engine, tracer: TraceLogger, worker_id: str) -> bool:
         )
         return True
 
-    complete_job(engine, job["id"], result)
+    complete_job(engine, job["id"], result, claim_token=claim_token)
     tracer.log(
         {
             "kind": "job_succeeded",
@@ -90,12 +149,13 @@ async def run_worker(*, once: bool = False, max_jobs: int | None = None) -> int:
     if settings.auto_create_tables:
         init_db(engine)
     tracer = TraceLogger(settings.trace_dir)
+    llm = build_llm_client(settings, tracer)
     worker_id = f"worker-{uuid4()}"
     processed = 0
     try:
         while True:
             requeue_expired(engine)
-            did_work = await process_one(engine, tracer, worker_id)
+            did_work = await process_one(engine, tracer, worker_id, llm=llm, settings=settings)
             if did_work:
                 processed += 1
                 if max_jobs is not None and processed >= max_jobs:

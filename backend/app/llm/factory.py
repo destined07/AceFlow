@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..config import Settings, get_settings
 from ..tracing import TraceLogger
 from .base import LLMClient, LLMConfigurationError
+from .demo import build_fake_graph_response
 from .fake import FakeLLMClient
 from .openai_compat import OpenAICompatibleClient
 
@@ -14,7 +15,10 @@ def build_llm_client(
 ) -> LLMClient:
     settings = settings or get_settings()
     if settings.llm_provider == "fake":
-        return FakeLLMClient(tracer=tracer)
+        return FakeLLMClient(
+            {"ProposedGraph": build_fake_graph_response},
+            tracer=tracer,
+        )
     if settings.llm_provider == "openai_compatible":
         if not settings.llm_base_url:
             raise LLMConfigurationError("ACEFLOW_LLM_BASE_URL is required for the real provider")

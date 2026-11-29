@@ -39,7 +39,7 @@ def health(request: Request, response: Response) -> HealthResponse:
         service="aceflow-api",
         version=__version__,
         environment=settings.environment,
-        phase="0",
+        phase="1",
         llm_provider=settings.llm_provider,
         database=database,  # type: ignore[arg-type]
     )

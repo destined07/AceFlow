@@ -7,7 +7,7 @@ def test_health_reports_real_database_status(client: TestClient) -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert body["service"] == "aceflow-api"
-    assert body["phase"] == "0"
+    assert body["phase"] == "1"
     assert body["database"] == "ok"
     assert body["llm_provider"] == "fake"
 

@@ -1,15 +1,18 @@
 [project]
 name = "aceflow-backend"
-version = "0.1.0"
+version = "0.2.0"
 description = "AceFlow API and worker"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.14,<2",
     "argon2-cffi>=23.1,<26",
+    "email-validator>=2.4.0",
     "fastapi>=0.115,<1",
     "httpx>=0.27,<1",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
+    "pypdf>=7.2.0",
+    "python-multipart>=0.0.34",
     "sqlalchemy>=2.0.36,<3",
     "uvicorn[standard]>=0.32,<1",
 ]
@@ -31,6 +34,11 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI dependency injection deliberately uses callables in argument defaults.
+"app/api/*.py" = ["B008"]
+"app/auth.py" = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

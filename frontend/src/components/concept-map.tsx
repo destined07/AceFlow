@@ -83,8 +83,8 @@ export function ConceptMap() {
         </g>
       </svg>
       <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
-        Real graphs, layout, and learner states arrive in Phase 2. This is a structural sketch, not
-        course data.
+        The studio now renders real generated graphs. This remains an illustrative sketch; learner
+        states are planned for later phases.
       </p>
     </div>
   );

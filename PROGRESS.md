@@ -2,6 +2,84 @@
 
 Updated: 2026-11-30
 
+## Phase 1 — syllabus ingestion and concept graphs
+
+Status: implementation complete and verified. Stopping at the Phase 1 gate;
+Phase 2 requires explicit authorization.
+
+### Done
+
+- [x] Bounded pasted-text and text-based PDF ingestion with page-level
+      normalized provenance; empty, scanned, non-PDF, oversized, and slow
+      documents are rejected with actionable errors.
+- [x] Strict Pydantic `ProposedGraph` schema. Every proposal remains a proposal;
+      structural checks happen in application code.
+- [x] Deterministic validator for unique ids, references, self-edges, cycles,
+      hierarchy/orphans/depth, source-span resolution, HTML/executable content,
+      and graph size limits. Invalid items are reported, never silently dropped.
+- [x] `graph.generate` background job; ingestion and extraction stay bounded
+      synchronous operations. Worker handlers receive context (engine, LLM,
+      settings, tracer, job id).
+- [x] Owner-scoped documents, graphs, jobs, and spans. Frontend-supplied owner
+      ids are never trusted.
+- [x] Auth endpoints with argon2id passwords, opaque session tokens, httpOnly
+      SameSite cookies, registration/login/logout/me.
+- [x] Draft creation, editing, validation, publish, immutable published
+      versions, and new-draft-on-edit. Publishing requires reviewed prerequisites.
+- [x] Traces redact syllabus-derived prompts and outputs; graph titles are
+      redacted from job previews; only hashes and metadata are recorded for
+      generation calls. Wildcard CORS origins are rejected at startup.
+- [x] Client-supplied FK ids are validated before flush, and completion/failure
+      updates are guarded by the active job claim so a stale worker cannot
+      overwrite a newer attempt.
+- [x] Alembic `0002_phase1` with SQLite-compatible batch alter and a tested
+      downgrade path.
+- [x] 45 backend tests covering PDF extraction/provenance, invalid and oversized
+      documents, schema validation, duplicate ids, invalid refs, self-edges,
+      cycles, invalid hierarchy, spans, verbatim-markup provenance, prompt
+      injection, tracing redaction, hardened cookies/CORS, persisted job claim
+      guards, persistence/versioning, owner isolation, draft/publish, and the
+      end-to-end FakeLLMClient workflow.
+
+### Verification actually run
+
+| Command | Result |
+| --- | --- |
+| `cd backend && uv run ruff check .` | passed |
+| `cd backend && uv run ruff format --check .` | passed |
+| `cd backend && uv run pytest` | **45 passed** |
+| `cd backend && uv run alembic upgrade head` (temp DB) | passed |
+| `cd backend && uv run alembic check` | "No new upgrade operations detected" |
+| `cd backend && uv run alembic downgrade base` (temp DB) | passed |
+| `npm --prefix frontend run lint` | passed |
+| `npm --prefix frontend run typecheck` | passed |
+| `npm --prefix frontend run test -- --run` | **12 passed** |
+| `npm --prefix frontend run build` | passed (`/`, `/studio`) |
+| `npm run test:e2e` | **2 passed** (home + real Phase 1 workflow) |
+| fake-provider smoke: text ingest → generate → validate → publish gate | passed; publish correctly blocked until edge review |
+| live OpenRouter demo (server-side key, bounded syllabus) | job `succeeded`; 8 nodes / 2 edges; validation clean; published v1; title redacted and key absent from traces |
+
+### Live demo record
+
+- Provider: OpenRouter OpenAI-compatible endpoint, `openai/gpt-4o-mini`, configured
+  only in the gitignored root `.env`.
+- Input: a 384-character synthetic linear-algebra/probability/optimization
+  syllabus; no real paid document was sent.
+- Result: generated graph validated with 8 nodes and 2 prerequisites, all editor
+  checks passed, prerequisites accepted, version 1 published. The client-supplied
+  title marker and provider key were absent from traces; LLM input/output were
+  redacted, while intentional provenance quotes remained in the owner-scoped
+  graph API and UI. A shorter synthetic probe that produced no `concept` nodes
+  was correctly rejected by validation and persisted no graph.
+
+### Not run / incomplete
+
+- Docker remains unavailable on this machine; compose/build checks are still not run.
+- Live OpenRouter was exercised manually once with synthetic text; it is not part
+  of CI and no provider key is tracked.
+- Phase 2+ features are explicitly out of scope: learner state, tutoring, quizzes,
+  BKT/mastery, recommendations, Manim, revision scheduling, analytics, sharing.
+
 ## Phase 0 — foundation
 
 ### Done

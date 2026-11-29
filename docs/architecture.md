@@ -4,12 +4,13 @@
 
 AceFlow turns a syllabus into a prerequisite-aware concept graph, teaches each
 concept, and recommends what to learn or revise next from evidence of mastery.
-This document is the Phase 0 contract: the data model, job flow, trust
+This document is the architecture contract: the data model, job flow, trust
 boundaries, threat model, and the decisions later phases must not quietly break.
 
-> Status: Phase 0 implements `users`, `sessions`, and `jobs`, the health API, the
-> worker loop, the LLM interface, and tracing. The curriculum and learner tables
-> below are the target schema; they are not created yet.
+> Status: Phase 1 implements `users`, `sessions`, `jobs`, syllabus documents and
+> page provenance, versioned curriculum graphs, the graph generation job, the
+> deterministic validator, and the `/studio` review UI. The learner overlay
+> below remains a target schema; no learner tables exist yet.
 
 ## 1. System shape
 
@@ -52,44 +53,50 @@ Rules:
 6. Every node and prerequisite edge has provenance: a source span or an
    explicit `origin = user`.
 
-### Target curriculum schema
+### Curriculum schema (Phase 1)
 
 ```
 source_documents
-  id, owner_id, filename, sha256, byte_size, page_count,
-  extractor, extractor_version, extracted_text_path, created_at
+  id, owner_id, filename, content_type, sha256, byte_size, page_count,
+  extractor, extractor_version, text_sha256, char_count, normalized_text, created_at
+
+source_pages
+  id, document_id, page_number, char_start, char_end, text, text_sha256
 
 source_spans
-  id, document_id, page, char_start, char_end, text_hash, quote
+  id, document_id, page_number, char_start, char_end, text_hash, quote, created_at
 
 curriculum_graphs
-  id, owner_id, title, status(draft|published|archived), created_at
+  id, owner_id, document_id, title, status(draft|published),
+  published_version_id, generation_job_id, created_at, updated_at
 
 graph_versions
-  id, graph_id, version_number, created_by, created_at, notes, published_at
+  id, graph_id, version_number, status(draft|published), created_by,
+  based_on_version_id, notes, created_at, published_at
 
 concept_nodes
   id, graph_version_id, parent_id, kind(unit|topic|subtopic|concept),
   title, description, source_span_id, confidence, origin(analyst|user),
-  position, created_at
+  order_index, created_at, updated_at
 
 concept_edges
-  id, graph_version_id, src_node_id, dst_node_id,
-  kind(prerequisite|related), rationale, confidence, source_span_id,
-  origin(analyst|user), status(proposed|accepted|rejected), created_at
-
-graph_shares
-  id, graph_id, token_hash, permission(read), expires_at, created_at
+  id, graph_version_id, prerequisite_node_id, dependent_node_id,
+  kind(prerequisite), rationale, confidence, source_span_id,
+  origin(analyst|user), status(proposed|accepted|rejected), created_at, updated_at
 ```
+
+Sharing/collaborative editing is not implemented. Published versions are
+immutable; editing one first creates a new draft version.
 
 Invariants enforced in code before anything is stored:
 
 - Containment forms a tree: every node except a unit root has a parent; parent
   kind is strictly above child kind; no containment cycles.
-- Prerequisite edges form a DAG. A cycle is broken by removing the
-  lowest-confidence edge (deterministic tie-break by edge id) and logging the
-  removal. The original proposal is retained as `rejected` for audit.
-- No self-edges, duplicate edges, dangling references, or orphans.
+- Prerequisite edges form a DAG. Cycles, self-edges, and duplicate edges are
+  validation errors. Invalid proposals are returned with actionable issue codes
+  and are never persisted, silently repaired, or partially discarded.
+- The reviewer accepts or deletes each proposed prerequisite. Publishing requires
+  every remaining prerequisite to have `status = accepted`.
 - Bounded size: max 150 nodes, max 400 edges, max depth 4. Limits are
   configurable but never unbounded.
 - Every analyst node/edge points to a span that resolves to the normalized
@@ -126,9 +133,10 @@ model auditable and simulatable.
 
 ## 3. Job flow
 
-Phase 0 has one handler, `ping`, to prove the boundary. Later phases add
-`document.extract`, `graph.propose`, `content.generate`, `quiz.validate`,
-`assessment.build`, and `manim.render`.
+Phase 1 has `ping` and `graph.generate`. Ingestion and PDF extraction remain
+bounded synchronous API operations; only the LLM call runs in the worker.
+Later phases add `content.generate`, `quiz.validate`, `assessment.build`, and
+`manim.render`.
 
 ```mermaid
 stateDiagram-v2
@@ -220,7 +228,7 @@ not rely on detecting malicious sentences. We rely on:
 | XSS | Shared graph title contains HTML | React escaping, no raw HTML, CSP later | Markdown renderer misconfiguration |
 | SSRF | User supplies LLM base URL | Provider config is server-side only | Admin misconfiguration |
 | Resource exhaustion | 500-page PDF, huge prompt | Size/page/token/timeout/attempt caps | Cost spikes within caps |
-| Malicious PDF | Parser exploit | Pinned PyMuPDF, page/size limits, worker isolation | Parser 0-day |
+| Malicious PDF | Parser exploit | Pinned `pypdf`, magic-byte check, page/size/time limits | Parser 0-day |
 | Sandbox escape | Manim code imports `os` | AST allowlist, no network, read-only FS, CPU/mem/pid limits, non-root | Docker/kernel escape |
 | Answer-key leakage | Key returned in question payload | Separate public/private DTOs; tests | Serialization mistake |
 | Hallucinated grounding | Tutor cites a nonexistent span | Citation validator; label ungrounded output | Plausible but wrong paraphrase |
@@ -259,15 +267,16 @@ decisions; the development default is a local `var/traces/` directory.
 | --- | --- | --- |
 | PDF size | 20 MB | Prevent memory exhaustion |
 | PDF pages | 100 | Known local syllabi are 37–81 pages; 20 would reject real inputs |
-| Extracted text | 2 MB | Bound prompts and storage |
+| Extracted text | 2 MB (min 80 chars) | Bound prompts and reject scanned/empty documents |
+| Graph source chars | 180,000 | Bound prompt size |
 | Graph nodes | 150 | Keep the graph legible and reviewable |
 | Graph edges | 400 | Bound validation and layout |
 | Graph depth | 4 | Unit → topic → subtopic → concept |
-| LLM timeout | 30 s | Fail fast; worker retries |
-| LLM max tokens | 1,200 | Bound cost per call |
+| LLM timeout | 60 s client / 120 s generation | Fail fast; worker retries |
+| LLM max tokens | 6,000 | Bound cost per call |
 | Job attempts | 3 | Retry transient failures |
-| Job lease | 60 s | Reclaim crashed workers |
-| Trace preview | 240 chars | Privacy |
+| Job lease | 120 s | Reclaim crashed workers |
+| Trace preview | 240 chars; redacted for syllabus calls | Privacy |
 
 Limits are configuration, not suggestions. A value outside its allowed range
 must fail at startup.
@@ -292,6 +301,23 @@ Not implemented in Phase 0:
 - PDF ingestion, graph extraction, graph editor.
 - Learner overlay, BKT, FSRS/SM-2, recommendations.
 - Quiz bank, grading, Manim, assessments, eval report.
+
+## 10b. Phase 1 scope and gate
+
+Implemented now:
+
+- Session-cookie auth endpoints and owner-scoped API queries.
+- Pasted-text and text-based PDF ingestion with page-level normalized provenance.
+- Strict `ProposedGraph` schema and the `graph.generate` worker handler.
+- Deterministic validation of hierarchy, DAG edges, spans, content safety, and bounds.
+- Graph review/editing/validation/publish APIs with immutable published versions.
+- `/studio` UI for ingestion, job polling, graph inspection, editing, and publishing.
+- Tests for extraction bounds, invalid proposals, prompt injection, tracing redaction,
+  persistence/versioning, owner isolation, and the FakeLLMClient workflow.
+
+Explicitly not in Phase 1: learner state, tutoring, quizzes, BKT/mastery,
+recommendations, Manim, revision scheduling, analytics, sharing, or collaborative
+editing. Phase 2 requires separate authorization.
 
 ## 11. Decisions
 

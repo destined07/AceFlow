@@ -1,3 +1,6 @@
+import pytest
+
+from app.config import Settings
 from app.security import (
     hash_password,
     hash_session_token,
@@ -30,3 +33,11 @@ def test_session_tokens_are_opaque_and_hashed() -> None:
     assert token != new_session_token()
     assert hash_session_token(token) == hash_session_token(token)
     assert len(hash_session_token(token)) == 64
+
+
+def test_wildcard_cors_origins_are_rejected() -> None:
+    with pytest.raises(ValueError, match="cannot contain"):
+        Settings(cors_origins="*")
+    assert Settings(cors_origins="http://localhost:3000").cors_origin_list == [
+        "http://localhost:3000"
+    ]

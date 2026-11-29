@@ -6,14 +6,16 @@ AceFlow turns a syllabus into a prerequisite-aware concept graph, teaches each
 concept, and recommends what to learn or revise next from evidence of mastery.
 The concept graph is the central object. Completion is not mastery.
 
-> **Status: Phase 0 — foundation.** The API, worker, LLM boundary, frontend
-> shell, and tests exist. Syllabus ingestion and the graph start in Phase 1.
-> No learning metrics or eval results are claimed yet.
+> **Status: Phase 1 — syllabus ingestion and concept graphs.** The API, worker,
+> LLM boundary, auth, owner-scoped syllabus documents, deterministic graph
+> validation, versioned graph review, and `/studio` UI are implemented.
+> No learner state, quizzes, mastery, recommendations, Manim, or eval results
+> are claimed yet.
 
 ![AceFlow Phase 0 home](docs/screenshots/phase0-home.png)
 
-*Real local run: Next.js production server + FastAPI on port 8010. The health
-card reads `/api/health`; it is not a mock.*
+*Phase 0 screenshot: Next.js production server + FastAPI on port 8010. It proves
+the original shell only; see `/studio` for the Phase 1 workflow.*
 
 ## Why this shape
 
@@ -33,24 +35,27 @@ flowchart LR
     L --> W
 ```
 
-The curriculum graph is shared structure. The learner overlay is private:
+The curriculum graph is owner-scoped structure. The learner overlay is private:
 mastery, evidence events, review schedule, and completion. They are never the
-same table.
+same table. Sharing and collaborative editing are not implemented.
 
-## Phase 0 includes
+## Implemented now
 
 | Area | Implemented | Evidence |
 | --- | --- | --- |
-| Backend | FastAPI app factory, `/api/health`, CORS, config | `backend/tests/test_health.py` |
-| Database | SQLAlchemy models + Alembic `0001_initial` for users, sessions, jobs | `uv run alembic upgrade head` |
-| Worker | Claim/lease/retry/complete loop, `ping` handler | `backend/tests/test_jobs.py` |
-| LLM | `LLMClient`, deterministic `FakeLLMClient`, OpenAI-compatible client | `backend/tests/test_fake_llm.py`, `test_openai_compat.py` |
-| Trust | argon2id + session-token primitives, trace redaction by hash/preview | `test_security.py`, `test_fake_llm.py` |
-| Web | Next.js App Router, Tailwind, Geist, runtime health card | `frontend` build, Playwright |
+| Backend | FastAPI app factory, `/api/health`, CORS, bounded config | `backend/tests/test_health.py` |
+| Database | SQLAlchemy models + Alembic `0001_initial` / `0002_phase1` | `uv run alembic upgrade head` |
+| Auth | Registration/login/logout with argon2id and httpOnly session cookies | `backend/tests/test_phase1_api.py` |
+| Ingestion | Pasted text and text-based PDF extraction with page-level provenance, size/page/time bounds | `backend/tests/test_phase1_ingest.py` |
+| Worker | Claim/lease/retry/complete loop, `ping` and `graph.generate` handlers | `backend/tests/test_jobs.py`, `test_phase1_api.py` |
+| LLM | `LLMClient`, deterministic `FakeLLMClient`, OpenRouter-compatible client | `backend/tests/test_fake_llm.py`, `test_openai_compat.py` |
+| Trust | Strict proposal schemas, deterministic DAG/hierarchy/span validation, prompt-injection tests, redacted traces | `backend/tests/test_phase1_validation.py`, `test_phase1_api.py` |
+| Graph | Versioned draft/published graphs, review, editing, immutable published versions, owner isolation | `backend/tests/test_phase1_api.py` |
+| Web | Next.js App Router, Tailwind, Geist, runtime health card, `/studio` graph workflow | `frontend` build, Vitest, Playwright |
 | CI | Backend, frontend, E2E, compose build jobs | `.github/workflows/ci.yml` |
 
-Not in Phase 0: auth endpoints, PDF ingestion, concept graph, graph editor,
-learner model, quizzes, Manim, assessments, eval report, packaging.
+Not yet implemented: learner model, quizzes, tutoring, recommendations, Manim,
+assessments, eval report, packaging, sharing/collaborative editing.
 
 ## Quick start
 
@@ -67,13 +72,23 @@ make dev
 Open:
 
 - Web: <http://localhost:3000>
+- Studio: <http://localhost:3000/studio>
 - API docs: <http://localhost:8000/docs>
 - Health: <http://localhost:8000/api/health>
 
-The default LLM provider is `fake`, so local development is deterministic and
-network-free. To use a real OpenAI-compatible provider, copy `.env.example` to
-`.env` and set `ACEFLOW_LLM_PROVIDER=openai_compatible` plus base URL, model, and
-key. Do not commit `.env`.
+The default LLM provider is `fake`, so local development and CI are
+deterministic and network-free. To use OpenRouter, copy `.env.example` to
+`.env` and set, server-side only:
+
+```
+ACEFLOW_LLM_PROVIDER=openai_compatible
+ACEFLOW_LLM_BASE_URL=https://openrouter.ai/api/v1
+ACEFLOW_LLM_MODEL=openai/gpt-4o-mini
+ACEFLOW_LLM_API_KEY=<your key>
+```
+
+Never expose the key to the browser or commit `.env`. Restart the API and the
+worker after changing provider settings.
 
 ## Commands
 
@@ -134,10 +149,11 @@ aceflow/
   The compose files are written but unverified here.
 - Local port 8000 was occupied by an unrelated process; the Playwright suite
   runs the API on port 8010 to keep the test hermetic.
-- No authentication endpoints yet. The primitives exist and are tested; the
-  graph and learner data do not.
-- No eval results. `eval/` is a Phase 7 deliverable; `make eval` exits with a
-  clear "not implemented" message rather than printing invented numbers.
+- Only text-based PDFs are supported. Scanned PDFs fail explicitly; OCR is not
+  in Phase 1.
+- No learner state, tutoring, quizzes, recommendations, Manim, sharing, or eval
+  results. `eval/` is a Phase 7 deliverable; `make eval` exits with a clear
+  "not implemented" message rather than printing invented numbers.
 
 ## Evaluation
 

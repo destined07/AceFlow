@@ -78,6 +78,39 @@ def test_expired_lease_is_reclaimed(engine: Engine) -> None:
     assert claim_job(engine) is not None
 
 
+def test_stale_claim_cannot_overwrite_a_reclaimed_job(engine: Engine) -> None:
+    session = _session(engine)
+    job = enqueue_job(session, "ping", {}, max_attempts=3)
+    stale = claim_job(engine, lease_seconds=-1)
+    assert stale is not None
+    assert requeue_expired(engine) == 1
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE jobs SET run_after = :now WHERE id = :id"),
+            {"now": utcnow(), "id": job.id},
+        )
+    fresh = claim_job(engine, lease_seconds=60)
+    assert fresh is not None
+    assert fresh["claim_token"] != stale["claim_token"]
+
+    complete_job(engine, job.id, {"stale": True}, claim_token=stale["claim_token"])
+    assert fail_job(engine, job.id, "stale failure", claim_token=stale["claim_token"]) == "stale"
+
+    session.expire_all()
+    stored = session.get(Job, job.id)
+    assert stored is not None
+    assert stored.status == "running"
+    assert stored.result is None
+    assert "stale failure" not in (stored.error or "")
+
+    complete_job(engine, job.id, {"fresh": True}, claim_token=fresh["claim_token"])
+    session.expire_all()
+    stored = session.get(Job, job.id)
+    assert stored is not None
+    assert stored.status == "succeeded"
+    assert stored.result == {"fresh": True}
+
+
 def test_worker_processes_ping(engine: Engine, tracer: TraceLogger) -> None:
     session = _session(engine)
     job = enqueue_job(session, "ping", {"message": "worker"})

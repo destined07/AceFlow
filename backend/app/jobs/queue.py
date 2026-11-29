@@ -7,7 +7,7 @@ the source of truth, so a crashed worker's lease can be reclaimed.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Engine, text
@@ -28,7 +28,7 @@ WHERE id = (
     ORDER BY created_at ASC
     LIMIT 1
 )
-RETURNING id, type, payload, attempts, max_attempts
+RETURNING id, type, payload, attempts, max_attempts, lease_until
 """
 
 CLAIM_SQL_POSTGRES = """
@@ -44,7 +44,7 @@ WHERE id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, type, payload, attempts, max_attempts
+RETURNING id, type, payload, attempts, max_attempts, lease_until
 """
 
 
@@ -53,6 +53,7 @@ def enqueue_job(
     job_type: str,
     payload: dict[str, Any] | None = None,
     *,
+    owner_id: str | None = None,
     run_after=None,
     max_attempts: int = 3,
     idempotency_key: str | None = None,
@@ -64,6 +65,7 @@ def enqueue_job(
 
     job = Job(
         type=job_type,
+        owner_id=owner_id,
         payload=payload or {},
         max_attempts=max_attempts,
         run_after=run_after or utcnow(),
@@ -83,6 +85,13 @@ def enqueue_job(
         raise
     session.refresh(job)
     return job
+
+
+def _lease_token(value: datetime | str) -> str:
+    """Normalize the DB lease timestamp so it can guard completion updates."""
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ", timespec="microseconds")
+    return value
 
 
 def claim_job(engine: Engine, *, lease_seconds: int = 60) -> dict[str, Any] | None:
@@ -105,60 +114,97 @@ def claim_job(engine: Engine, *, lease_seconds: int = 60) -> dict[str, Any] | No
         "payload": payload or {},
         "attempts": row["attempts"],
         "max_attempts": row["max_attempts"],
+        "claim_token": _lease_token(row["lease_until"]),
     }
 
 
-def complete_job(engine: Engine, job_id: str, result: dict[str, Any] | None = None) -> None:
+def complete_job(
+    engine: Engine,
+    job_id: str,
+    result: dict[str, Any] | None = None,
+    *,
+    claim_token: str | None = None,
+) -> None:
+    """Complete a claimed job; a stale claim cannot overwrite a newer attempt."""
+    guard = ""
+    if claim_token is not None:
+        guard = " AND status = 'running' AND lease_until = :claim"
+    params: dict[str, Any] = {
+        "id": job_id,
+        "result": json.dumps(result or {}),
+        "now": utcnow(),
+    }
+    if claim_token is not None:
+        params["claim"] = claim_token
     with engine.begin() as connection:
         connection.execute(
             text(
-                """
+                f"""
                 UPDATE jobs
                 SET status = 'succeeded', result = :result, error = NULL,
                     lease_until = NULL, updated_at = :now
-                WHERE id = :id
+                WHERE id = :id{guard}
                 """
             ),
-            {"id": job_id, "result": json.dumps(result or {}), "now": utcnow()},
+            params,
         )
 
 
-def fail_job(engine: Engine, job_id: str, error: str, *, retryable: bool = True) -> str:
-    """Record a failure and return the resulting status (queued/failed)."""
+def fail_job(
+    engine: Engine,
+    job_id: str,
+    error: str,
+    *,
+    retryable: bool = True,
+    claim_token: str | None = None,
+) -> str:
+    """Record a failure and return the resulting status (queued/failed/stale/missing)."""
     now = utcnow()
+    guard = ""
+    if claim_token is not None:
+        guard = " AND status = 'running' AND lease_until = :claim"
     with engine.begin() as connection:
+        lookup_params: dict[str, Any] = {"id": job_id}
+        if claim_token is not None:
+            lookup_params["claim"] = claim_token
         row = (
             connection.execute(
-                text("SELECT attempts, max_attempts FROM jobs WHERE id = :id"), {"id": job_id}
+                text(f"SELECT attempts, max_attempts FROM jobs WHERE id = :id{guard}"),
+                lookup_params,
             )
             .mappings()
             .first()
         )
         if row is None:
-            return "missing"
+            return "stale" if claim_token is not None else "missing"
         should_retry = retryable and row["attempts"] < row["max_attempts"]
         status = "queued" if should_retry else "failed"
         run_after = now + timedelta(seconds=min(60, 2 ** max(0, row["attempts"] - 1)))
-        connection.execute(
+        params: dict[str, Any] = {
+            "id": job_id,
+            "status": status,
+            "error": error[:4000],
+            "run_after": run_after,
+            "now": now,
+        }
+        if claim_token is not None:
+            params["claim"] = claim_token
+        updated = connection.execute(
             text(
-                """
+                f"""
                 UPDATE jobs
                 SET status = :status,
                     error = :error,
                     lease_until = NULL,
                     run_after = :run_after,
                     updated_at = :now
-                WHERE id = :id
+                WHERE id = :id{guard}
                 """
             ),
-            {
-                "id": job_id,
-                "status": status,
-                "error": error[:4000],
-                "run_after": run_after,
-                "now": now,
-            },
+            params,
         )
+        if not updated.rowcount:
+            return "stale"
     return status
 
 

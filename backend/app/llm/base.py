@@ -26,7 +26,7 @@ class LLMResponseError(LLMError):
 
 class Message(BaseModel):
     role: Literal["system", "user", "assistant"]
-    content: str = Field(min_length=1, max_length=200_000)
+    content: str = Field(min_length=1, max_length=500_000)
 
 
 class LLMUsage(BaseModel):
@@ -78,6 +78,10 @@ class LLMClient(ABC):
     ) -> None:
         if tracer is None:
             return
+        # Syllabus generation marks its input as sensitive. Hashes remain useful
+        # for correlation, but no document text or quoted output is previewed.
+        sensitive = bool((metadata or {}).get("sensitive"))
+        preview = "[redacted]" if sensitive else None
         tracer.log(
             {
                 "kind": "llm_call",
@@ -89,9 +93,9 @@ class LLMClient(ABC):
                 "completion_tokens": usage.completion_tokens,
                 "usage_estimated": usage.estimated,
                 "input_sha256": digest_text(input_text),
-                "input_preview": preview_text(input_text),
+                "input_preview": preview if preview is not None else preview_text(input_text),
                 "output_sha256": digest_text(output_text),
-                "output_preview": preview_text(output_text),
+                "output_preview": preview if preview is not None else preview_text(output_text),
                 "metadata": metadata or {},
             }
         )

@@ -46,8 +46,8 @@ const foundation: FoundationItem[] = [
 ];
 
 const phases = [
-  ["0", "Foundation", "now"],
-  ["1", "Syllabus → graph", "queued"],
+  ["0", "Foundation", "done"],
+  ["1", "Syllabus → graph", "now"],
   ["2", "Graph + concept pages", "queued"],
   ["3", "Teaching + quizzes", "queued"],
   ["4", "Learner model", "queued"],
@@ -73,13 +73,16 @@ export default function Home() {
 
         <nav className="flex items-center gap-1 rounded-full border border-border bg-card/70 p-1 text-xs text-muted-foreground backdrop-blur">
           <span className="rounded-full bg-muted px-3 py-1.5 text-foreground">Overview</span>
-          <span className="px-3 py-1.5" title="Phase 2">
-            Graph
+          <Link href="/studio" className="px-3 py-1.5 hover:text-foreground">
+            Studio
+          </Link>
+          <span className="px-3 py-1.5" title="Phase 2 — not implemented">
+            Graph pages
           </span>
-          <span className="px-3 py-1.5" title="Phase 3">
+          <span className="px-3 py-1.5" title="Phase 3 — not implemented">
             Practice
           </span>
-          <span className="px-3 py-1.5" title="Phase 4">
+          <span className="px-3 py-1.5" title="Phase 4 — not implemented">
             Review
           </span>
         </nav>
@@ -89,7 +92,7 @@ export default function Home() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-primary">
             <Sparkles className="size-3.5" />
-            Phase 0 · foundation
+            Phase 1 · syllabus → graph
           </div>
 
           <h1 className="mt-6 max-w-2xl text-balance text-5xl font-semibold leading-[1.02] tracking-[-0.045em] sm:text-6xl">
@@ -100,21 +103,24 @@ export default function Home() {
           </h1>
 
           <p className="mt-6 max-w-xl text-pretty text-base leading-7 text-muted-foreground">
-            AceFlow turns a syllabus into a prerequisite-aware concept graph, teaches each concept,
-            and recommends what to learn or revise next from evidence — not from a completion
-            checkbox.
+            Phase 1 is live: turn a syllabus into a prerequisite-aware concept graph, review the
+            model proposal, validate it, and publish a version. Teaching, quizzes, and learner
+            mastery are planned for later phases and are not implemented yet.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="#foundation" className={cn(buttonVariants({ size: "lg" }))}>
-              See the foundation
+            <Link href="/studio" className={cn(buttonVariants({ size: "lg" }))}>
+              Open the studio
               <ArrowRight className="size-4" />
+            </Link>
+            <Link href="#foundation" className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>
+              See the foundation
             </Link>
             <a
               href={`${API_URL}/docs`}
               target="_blank"
               rel="noreferrer"
-              className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+              className={cn(buttonVariants({ variant: "ghost", size: "lg" }))}
             >
               Open API docs
             </a>
@@ -122,7 +128,7 @@ export default function Home() {
 
           <p className="mt-5 max-w-lg text-xs leading-5 text-muted-foreground">
             This page reports only what the running services return. No invented progress, metrics,
-            or sample learners.
+            or sample learners. Graph proposals always require human review before publishing.
           </p>
         </div>
 
@@ -134,7 +140,7 @@ export default function Home() {
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
                   system check
                 </p>
-                <p className="mt-1 text-sm font-medium">Foundation services</p>
+                <p className="mt-1 text-sm font-medium">Phase 1 services</p>
               </div>
               <span className="rounded-full border border-border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
                 local
@@ -176,14 +182,14 @@ export default function Home() {
       <section id="foundation" className="scroll-mt-8 border-t border-border pt-14">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary">
-              phase 0 gate
+            <p className="font-mono text-[10px] tracking-[0.2em] text-primary">
+              Phase 0 · foundation
             </p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight">The foundation is boring on purpose.</h2>
           </div>
           <p className="max-w-md text-sm leading-6 text-muted-foreground">
-            Before a single syllabus is parsed, the repository needs a clean build, a real job
-            boundary, a deterministic fake model, and a trust model written down.
+            Phase 0 is complete: a clean build, a real job boundary, a deterministic fake model, and
+            a written trust model. Phase 1 builds the syllabus-to-graph workflow on top of it.
           </p>
         </div>
 
@@ -265,7 +271,7 @@ export default function Home() {
           <span className="text-foreground">AceFlow</span> · Plan, Visualise, and Ace.
         </p>
         <p className="font-mono text-[10px] uppercase tracking-[0.14em]">
-          phase 0 · foundation · no fabricated metrics
+          phase 1 · syllabus → graph · no fabricated metrics
         </p>
       </footer>
     </main>
