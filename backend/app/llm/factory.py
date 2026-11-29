@@ -1,0 +1,30 @@
+"""Build the configured LLM client."""
+
+from __future__ import annotations
+
+from ..config import Settings, get_settings
+from ..tracing import TraceLogger
+from .base import LLMClient, LLMConfigurationError
+from .fake import FakeLLMClient
+from .openai_compat import OpenAICompatibleClient
+
+
+def build_llm_client(
+    settings: Settings | None = None, tracer: TraceLogger | None = None
+) -> LLMClient:
+    settings = settings or get_settings()
+    if settings.llm_provider == "fake":
+        return FakeLLMClient(tracer=tracer)
+    if settings.llm_provider == "openai_compatible":
+        if not settings.llm_base_url:
+            raise LLMConfigurationError("ACEFLOW_LLM_BASE_URL is required for the real provider")
+        return OpenAICompatibleClient(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_tokens=settings.llm_max_tokens,
+            strict_json_schema=settings.llm_strict_json_schema,
+            tracer=tracer,
+        )
+    raise LLMConfigurationError(f"unknown LLM provider: {settings.llm_provider}")

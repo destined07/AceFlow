@@ -1,0 +1,65 @@
+services:
+  api:
+    build:
+      context: ./backend
+    command:
+      [
+        "sh",
+        "-c",
+        "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000",
+      ]
+    environment:
+      ACEFLOW_ENVIRONMENT: production
+      ACEFLOW_DATABASE_URL: sqlite:////data/aceflow.db
+      ACEFLOW_TRACE_DIR: /data/traces
+      ACEFLOW_AUTO_CREATE_TABLES: "false"
+      ACEFLOW_LLM_PROVIDER: fake
+      ACEFLOW_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+    volumes:
+      - aceflow-data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      ACEFLOW_ENVIRONMENT: production
+      ACEFLOW_DATABASE_URL: sqlite:////data/aceflow.db
+      ACEFLOW_TRACE_DIR: /data/traces
+      ACEFLOW_AUTO_CREATE_TABLES: "false"
+      ACEFLOW_LLM_PROVIDER: fake
+    volumes:
+      - aceflow-data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  aceflow-data:

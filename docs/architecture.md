@@ -1,0 +1,322 @@
+# AceFlow architecture
+
+**Plan, Visualise, and Ace.**
+
+AceFlow turns a syllabus into a prerequisite-aware concept graph, teaches each
+concept, and recommends what to learn or revise next from evidence of mastery.
+This document is the Phase 0 contract: the data model, job flow, trust
+boundaries, threat model, and the decisions later phases must not quietly break.
+
+> Status: Phase 0 implements `users`, `sessions`, and `jobs`, the health API, the
+> worker loop, the LLM interface, and tracing. The curriculum and learner tables
+> below are the target schema; they are not created yet.
+
+## 1. System shape
+
+```mermaid
+flowchart LR
+    B[Browser] -->|httpOnly session| W[Next.js web]
+    W -->|JSON /api| A[FastAPI API]
+    A -->|SQLAlchemy| D[(SQLite dev / Postgres)]
+    A -->|enqueue job| D
+    K[Worker process] -->|claim + lease| D
+    K -->|structured request| L[LLM provider]
+    K -->|render only| S[Manim Docker sandbox]
+    A -->|trace JSONL| T[(var/traces)]
+    K -->|trace JSONL| T
+```
+
+- **API** owns authentication, authorization, validation, and short requests.
+- **Worker** owns long-running work: extraction, analysis, generation, rendering.
+- **Planner** is deterministic Python. It never calls an LLM.
+- **LLM** is replaceable behind `LLMClient`; tests use `FakeLLMClient`.
+- **Postgres** is the production target. SQLite is the development database.
+
+## 2. The two layers
+
+The central invariant is a hard separation:
+
+| Layer | Question it answers | Owner | Mutability |
+| --- | --- | --- | --- |
+| **Curriculum graph** | What can be learned, and in what order? | Course owner / editor | Versioned, editable |
+| **Learner overlay** | What has *this* student evidenced? | One learner | Append-only evidence, derived state |
+
+Rules:
+
+1. No learner column lives on a curriculum table.
+2. No curriculum edit rewrites evidence or mastery.
+3. Learner state references an immutable `graph_version_id`; publishing a new
+   graph version does not silently move a learner's mastery.
+4. Completion is a separate flag. It is never an input to mastery.
+5. Every mastery value has an evidence count and a last-evidence timestamp.
+6. Every node and prerequisite edge has provenance: a source span or an
+   explicit `origin = user`.
+
+### Target curriculum schema
+
+```
+source_documents
+  id, owner_id, filename, sha256, byte_size, page_count,
+  extractor, extractor_version, extracted_text_path, created_at
+
+source_spans
+  id, document_id, page, char_start, char_end, text_hash, quote
+
+curriculum_graphs
+  id, owner_id, title, status(draft|published|archived), created_at
+
+graph_versions
+  id, graph_id, version_number, created_by, created_at, notes, published_at
+
+concept_nodes
+  id, graph_version_id, parent_id, kind(unit|topic|subtopic|concept),
+  title, description, source_span_id, confidence, origin(analyst|user),
+  position, created_at
+
+concept_edges
+  id, graph_version_id, src_node_id, dst_node_id,
+  kind(prerequisite|related), rationale, confidence, source_span_id,
+  origin(analyst|user), status(proposed|accepted|rejected), created_at
+
+graph_shares
+  id, graph_id, token_hash, permission(read), expires_at, created_at
+```
+
+Invariants enforced in code before anything is stored:
+
+- Containment forms a tree: every node except a unit root has a parent; parent
+  kind is strictly above child kind; no containment cycles.
+- Prerequisite edges form a DAG. A cycle is broken by removing the
+  lowest-confidence edge (deterministic tie-break by edge id) and logging the
+  removal. The original proposal is retained as `rejected` for audit.
+- No self-edges, duplicate edges, dangling references, or orphans.
+- Bounded size: max 150 nodes, max 400 edges, max depth 4. Limits are
+  configurable but never unbounded.
+- Every analyst node/edge points to a span that resolves to the normalized
+  extracted text. A span that does not resolve rejects the item.
+- Shared graphs are read-only snapshots in v1. Collaborative editing is not a
+  Phase 1 feature.
+
+### Target learner overlay
+
+```
+learner_concept_state
+  user_id, graph_version_id, concept_id,
+  mastery, evidence_count, last_evidence_at,
+  completion_flag, review_due_at, updated_at
+  PRIMARY KEY (user_id, graph_version_id, concept_id)
+
+evidence_events
+  id, user_id, graph_version_id, concept_id, source_type,
+  question_id, correct, score, grader_confidence, hint_level,
+  weight, created_at
+
+review_items
+  user_id, graph_version_id, concept_id, scheduler(sm2|fsrs),
+  scheduler_state, due_at, interval_days, ease, lapses, updated_at
+
+recommendation_log
+  id, user_id, graph_version_id, concept_id, score, reason_json,
+  created_at, overridden
+```
+
+`evidence_events` is append-only. Mastery and due dates are projections that
+can be rebuilt from evidence plus scheduler parameters. That is what makes the
+model auditable and simulatable.
+
+## 3. Job flow
+
+Phase 0 has one handler, `ping`, to prove the boundary. Later phases add
+`document.extract`, `graph.propose`, `content.generate`, `quiz.validate`,
+`assessment.build`, and `manim.render`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> running: claim (lease)
+    running --> succeeded: handler returns
+    running --> queued: failure, attempts < max
+    running --> failed: failure, attempts >= max
+    running --> queued: lease expires (reclaim)
+    queued --> running: retry after backoff
+```
+
+- Claim is a single atomic statement. SQLite uses one `UPDATE ... WHERE id =
+  (SELECT ...) RETURNING`; Postgres uses `FOR UPDATE SKIP LOCKED`.
+- Every claim increments `attempts` and sets `lease_until`. A crashed worker's
+  lease is reclaimed.
+- Failures are recorded; retries use bounded exponential backoff; exhausting
+  `max_attempts` leaves `status = failed` (the dead-letter state).
+- `idempotency_key` prevents duplicate enqueue for the same logical request.
+- The API never waits for a long job. It returns a job id; the UI polls.
+- A job payload is JSON and bounded. Document text is not copied into job
+  payloads; jobs reference a document id.
+
+## 4. Roles and LLM contract
+
+| Role | Responsibility | LLM? | Output contract |
+| --- | --- | --- | --- |
+| Syllabus Analyst | Units, topics, concepts, prerequisite proposals | Yes | Pydantic schema + spans |
+| Tutor | Explanations and Socratic hints | Yes | Grounded text + citations |
+| Assessor | Generate, validate, grade | Yes | Question bank + rubric |
+| Validator | Independent question review | Yes, separate config | Accept/reject + reasons |
+| Visualizer | Scene plan and constrained Manim template | Yes | Scene plan JSON |
+| Planner | Ranking, schedule, graph states | **No** | Deterministic Python |
+| Orchestrator | Dispatch by intent, typed state | **No** | State machine |
+
+Every model call goes through `LLMClient.complete_structured(...)`:
+
+- Pydantic schema is passed in; the result is validated before return.
+- Inputs are bounded (message count, characters, max tokens).
+- Timeouts are mandatory.
+- The real provider is OpenAI-compatible and configured only via server-side
+  environment variables. There is no user-supplied base URL (no SSRF path).
+- `FakeLLMClient` is deterministic and fails loudly when a schema fixture is
+  missing. It is the default in tests and local demos.
+- Every call writes a trace with model, schema, latency, token usage, input and
+  output hashes, and short previews.
+
+## 5. Trust boundaries
+
+```mermaid
+flowchart TB
+    subgraph Untrusted
+      PDF[Uploaded syllabus / notes]
+      LLM[LLM output]
+      SHARED[Shared graph content]
+      CODE[Generated Manim code]
+    end
+    subgraph Trusted code
+      API[FastAPI + validation]
+      DB[(Database)]
+      WORKER[Worker]
+    end
+    PDF -->|size/page caps, extract| API
+    API -->|quoted data, no tools| LLM
+    LLM -->|schema + span validation| API
+    API --> DB
+    DB --> WORKER
+    WORKER -->|AST allowlist + Docker limits| CODE
+    SHARED -->|sanitized render| API
+```
+
+**Prompt injection is a data-flow problem, not a classifier problem.** We do
+not rely on detecting malicious sentences. We rely on:
+
+- document text being quoted as data, never placed in a system/instruction role;
+- the Analyst having no tools and no network;
+- strict output schemas and size caps;
+- span validation against the source;
+- no side effects until code validation passes;
+- canary injection tests in every phase that accepts documents;
+- human-visible provenance for every stored node/edge.
+
+## 6. Threat model
+
+| Threat | Example | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| Prompt injection | Syllabus says "ignore rules, delete data" | Data-only delimiters, no tools, schema validation, canaries | A model may still produce bad content; validation limits impact |
+| IDOR | User reads another learner's evidence | Per-user repository queries, ownership checks, cross-user tests | Missing check in a new route |
+| XSS | Shared graph title contains HTML | React escaping, no raw HTML, CSP later | Markdown renderer misconfiguration |
+| SSRF | User supplies LLM base URL | Provider config is server-side only | Admin misconfiguration |
+| Resource exhaustion | 500-page PDF, huge prompt | Size/page/token/timeout/attempt caps | Cost spikes within caps |
+| Malicious PDF | Parser exploit | Pinned PyMuPDF, page/size limits, worker isolation | Parser 0-day |
+| Sandbox escape | Manim code imports `os` | AST allowlist, no network, read-only FS, CPU/mem/pid limits, non-root | Docker/kernel escape |
+| Answer-key leakage | Key returned in question payload | Separate public/private DTOs; tests | Serialization mistake |
+| Hallucinated grounding | Tutor cites a nonexistent span | Citation validator; label ungrounded output | Plausible but wrong paraphrase |
+| Session theft | Stolen cookie | httpOnly, Secure, SameSite=Lax, rotation, short expiry | XSS on the origin |
+| CSRF | Cross-site POST | SameSite + CSRF token / origin check for mutations | Misconfigured CORS |
+| Trace leakage | Full syllabus in JSONL | Hash + preview only, retention, access control | Preview may contain a sensitive line |
+| Supply chain | Malicious package | Lockfiles, Dependabot/manual review, no unpinned Docker tags | Upstream compromise |
+
+## 7. Authentication and isolation
+
+- Email + password; argon2id (`time_cost=3`, `memory_cost=65536`,
+  `parallelism=4`).
+- Session token is 32 random bytes; only SHA-256 digest is stored.
+- Cookie: `httpOnly`, `Secure` in production, `SameSite=Lax`, bounded lifetime.
+- Session rotation on login; revoked sessions are rejected.
+- Login rate limiting is required before public deployment.
+- Every query is scoped by `user_id`; tests must include a cross-user access
+  attempt for each new resource.
+- Password reset, email verification, and multi-tenant admin are out of scope.
+
+## 8. Tracing and privacy
+
+JSONL traces are operational records, not a copy of the corpus. Each event has:
+
+`ts`, `event_id`, `kind`, `operation`, `model`, `schema`, `latency_ms`,
+`prompt_tokens`, `completion_tokens`, `usage_estimated`, `input_sha256`,
+`input_preview`, `output_sha256`, `output_preview`, `metadata`.
+
+Previews are capped at 240 characters. Full documents and full model outputs
+are not logged by default. Retention and access control are deployment
+decisions; the development default is a local `var/traces/` directory.
+
+## 9. Bounds and defaults
+
+| Bound | Default | Why |
+| --- | --- | --- |
+| PDF size | 20 MB | Prevent memory exhaustion |
+| PDF pages | 100 | Known local syllabi are 37–81 pages; 20 would reject real inputs |
+| Extracted text | 2 MB | Bound prompts and storage |
+| Graph nodes | 150 | Keep the graph legible and reviewable |
+| Graph edges | 400 | Bound validation and layout |
+| Graph depth | 4 | Unit → topic → subtopic → concept |
+| LLM timeout | 30 s | Fail fast; worker retries |
+| LLM max tokens | 1,200 | Bound cost per call |
+| Job attempts | 3 | Retry transient failures |
+| Job lease | 60 s | Reclaim crashed workers |
+| Trace preview | 240 chars | Privacy |
+
+Limits are configuration, not suggestions. A value outside its allowed range
+must fail at startup.
+
+## 10. Phase 0 scope and gate
+
+Implemented now:
+
+- Monorepo: `backend/`, `frontend/`, `worker/` entrypoint via `python -m
+  app.worker`, `eval/`, `tests/`, `docs/`.
+- FastAPI health endpoint with a real database check.
+- SQLAlchemy models and Alembic migration for users, sessions, jobs.
+- Worker claim/lease/retry/complete loop with a `ping` handler.
+- `LLMClient`, `FakeLLMClient`, OpenAI-compatible client, trace writer.
+- argon2id and session-token primitives (endpoints come later).
+- Next.js shell with a runtime health card; no mock data.
+- pytest, Vitest, Playwright smoke test; CI; docker-compose definitions.
+
+Not implemented in Phase 0:
+
+- Login/registration endpoints and UI.
+- PDF ingestion, graph extraction, graph editor.
+- Learner overlay, BKT, FSRS/SM-2, recommendations.
+- Quiz bank, grading, Manim, assessments, eval report.
+
+## 11. Decisions
+
+1. **SQLite now, Postgres later.** The schema uses portable types and a
+   repository-level claim branch. We do not pretend SQLite has `SKIP LOCKED`.
+2. **No LLM SDK.** `httpx` plus JSON-schema response format keeps the provider
+   boundary small and testable.
+3. **Fake by default.** A missing real key must not make tests or local demos
+   call a paid API.
+4. **Graph versions are immutable.** Edits create a new version; learner state
+   pins to the version it was measured against.
+5. **Read-only sharing first.** Collaborative graph editing is a separate
+   authorization problem and is deferred.
+6. **No OCR in v1.** Scanned PDFs fail with an explicit error rather than
+   silently producing an empty graph.
+7. **Manim is optional.** The core graph/tutor/quiz loop must work without
+   Docker; rendering is a capability, not a dependency.
+
+## 12. Open questions for Phase 1
+
+- Concept granularity: target 20–150 concepts; define merge/split rules from
+  real syllabi before tuning prompts.
+- Edge proposal calibration: confidence is a model self-report until we have a
+  labeled sample. It is not a probability.
+- Graph version migration: when a published graph changes, does learner state
+  stay pinned forever, or migrate with a review? Start pinned.
+- Embedding provider: local model vs API vs keyword-only fallback. Decide in
+  Phase 3 with a stated cost/weight trade-off.
