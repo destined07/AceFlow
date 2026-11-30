@@ -52,7 +52,9 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0, le=50 * 1024 * 1024)
     max_pdf_pages: int = Field(default=100, gt=0, le=300)
     max_extracted_chars: int = Field(default=2_000_000, gt=0, le=5_000_000)
+    # PDFs need more text than a deliberate pasted topic list to rule out scans.
     min_extracted_chars: int = Field(default=80, gt=0, le=10_000)
+    min_pasted_chars: int = Field(default=20, gt=0, le=10_000)
     pdf_extract_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
 
     graph_max_source_chars: int = Field(default=180_000, gt=0, le=1_000_000)

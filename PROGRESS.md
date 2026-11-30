@@ -59,6 +59,17 @@ graph reads are unchanged.
 - The `demo-graph-light.png` landing preview was recaptured from the light demo
   map at 1440×921; it is a real screenshot, not a mock.
 
+## Follow-up — short pasted syllabi
+
+- [x] A deliberate pasted topic list is accepted from 20 characters
+      (`ACEFLOW_MIN_PASTED_CHARS`). Text-based PDFs still require 80 extracted
+      characters, so scans and empty files keep the explicit "no usable text"
+      error, and the two failure messages now distinguish the source.
+- [x] Added unit/API coverage for a short topic list and the short-text error.
+- [x] Verified: backend `ruff`/`pytest` (**65 passed**), frontend lint,
+      typecheck, Vitest (**25 passed**), production build, and Playwright
+      (**4 passed**).
+
 ## Phase 2 — interactive concept graph and learning workspace
 
 Status: implementation complete and verified. Stopping at the Phase 2 gate;

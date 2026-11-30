@@ -174,7 +174,7 @@ export function LearningStarter({ busy, failure, onGenerate }: Props) {
           <p className="font-medium">The learning map could not be generated.</p>
           <p className="mt-1 text-xs leading-5">{failure.message}</p>
           <p className="mt-2 text-xs leading-5 text-red-700">
-            Try again. If it keeps failing, shorten the syllabus or check that the API is running.
+            Try again. If it keeps failing, adjust the syllabus or check that the API is running.
           </p>
         </div>
       ) : null}

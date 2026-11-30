@@ -284,7 +284,7 @@ decisions; the development default is a local `var/traces/` directory.
 | --- | --- | --- |
 | PDF size | 20 MB | Prevent memory exhaustion |
 | PDF pages | 100 | Known local syllabi are 37–81 pages; 20 would reject real inputs |
-| Extracted text | 2 MB (min 80 chars) | Bound prompts and reject scanned/empty documents |
+| Extracted text | 2 MB (min 80 chars for PDFs, 20 for pasted text) | Bound prompts and reject scanned/empty documents while accepting a short topic list |
 | Graph source chars | 180,000 | Bound prompt size |
 | Graph nodes | 150 | Keep the graph legible and reviewable |
 | Graph edges | 400 | Bound validation and layout |

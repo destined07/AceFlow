@@ -40,6 +40,21 @@ def test_pdf_extraction_keeps_page_level_provenance(settings: Settings) -> None:
     assert extracted.normalized.pages[1].text.startswith("Unit 2: Data structures")
 
 
+def test_short_pasted_topic_list_is_accepted(settings: Settings) -> None:
+    extracted = extract_pasted_text(
+        text="dp\nbitmasking\nnumber theory\nstl\nstring",
+        title="DSA",
+        settings=settings,
+    )
+    assert extracted.normalized.text == "dp bitmasking number theory stl string"
+    assert extracted.extractor == "pasted-text"
+
+
+def test_very_short_pasted_text_is_rejected(settings: Settings) -> None:
+    with pytest.raises(DocumentIngestError, match="Add a little more detail"):
+        extract_pasted_text(text="dp", title="DSA", settings=settings)
+
+
 def test_scanned_pdf_and_non_pdf_are_rejected(settings: Settings) -> None:
     empty_pdf = make_text_pdf([""])
     with pytest.raises(DocumentIngestError, match="No usable text"):
@@ -86,7 +101,11 @@ def test_pdf_upload_endpoint_rejects_bad_payloads(client: TestClient) -> None:
     assert body["extractor"] == "pypdf"
 
 
-def test_api_rejects_empty_pasted_text(client: TestClient) -> None:
+def test_api_rejects_empty_and_very_short_pasted_text(client: TestClient) -> None:
     register(client)
     response = client.post("/api/syllabi/text", json={"title": "Syllabus", "text": "   "})
     assert response.status_code == 422
+
+    short = client.post("/api/syllabi/text", json={"title": "Syllabus", "text": "dp"})
+    assert short.status_code == 422
+    assert "Add a little more detail" in short.json()["detail"]

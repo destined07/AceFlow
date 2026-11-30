@@ -61,17 +61,20 @@ def _validate_size(data: bytes, settings: Settings) -> None:
         )
 
 
-def _validate_extracted(normalized: NormalizedSyllabus, settings: Settings) -> None:
+def _validate_extracted(
+    normalized: NormalizedSyllabus,
+    settings: Settings,
+    *,
+    min_chars: int,
+    too_short_message: str,
+) -> None:
     char_count = len(normalized.text)
     if char_count > settings.max_extracted_chars:
         raise DocumentIngestError(
             "Extracted text exceeds the configured limit; use a shorter syllabus."
         )
-    if char_count < settings.min_extracted_chars or not any(page.text for page in normalized.pages):
-        raise DocumentIngestError(
-            "No usable text was extracted. Text-based PDFs only; scanned PDFs and OCR "
-            "are not supported in this phase."
-        )
+    if char_count < min_chars or not any(page.text for page in normalized.pages):
+        raise DocumentIngestError(too_short_message)
 
 
 def extract_pasted_text(
@@ -80,7 +83,15 @@ def extract_pasted_text(
     raw = text.encode("utf-8")
     _validate_size(raw, settings)
     normalized = build_normalized_syllabus([normalize_text(text)])
-    _validate_extracted(normalized, settings)
+    _validate_extracted(
+        normalized,
+        settings,
+        min_chars=settings.min_pasted_chars,
+        too_short_message=(
+            "Add a little more detail: paste at least "
+            f"{settings.min_pasted_chars} characters, such as a few topics or concepts."
+        ),
+    )
     return ExtractedSyllabus(
         normalized=normalized,
         filename=clean_filename(filename, fallback="pasted-syllabus.txt"),
@@ -145,7 +156,15 @@ def extract_pdf(
         )
 
     normalized = build_normalized_syllabus(page_texts)
-    _validate_extracted(normalized, settings)
+    _validate_extracted(
+        normalized,
+        settings,
+        min_chars=settings.min_extracted_chars,
+        too_short_message=(
+            "No usable text was extracted. Text-based PDFs only; scanned PDFs and OCR "
+            "are not supported in this phase."
+        ),
+    )
     return ExtractedSyllabus(
         normalized=normalized,
         filename=clean_filename(filename, fallback="syllabus.pdf"),
