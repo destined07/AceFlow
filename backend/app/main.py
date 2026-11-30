@@ -58,6 +58,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Bare /health is a compatibility alias; the canonical route is /api/health.
+    app.include_router(health_router)
     app.include_router(health_router, prefix="/api")
     app.include_router(auth_router, prefix="/api")
     app.include_router(demo_router, prefix="/api")

@@ -249,7 +249,7 @@ def test_invalid_analyst_proposal_does_not_persist_a_graph(client: TestClient) -
         [prerequisite("edge-self", prerequisite_id="limits", dependent_id="limits")],
         # base_concepts has no "limits" concept id? It does; self-edge is enough.
     )
-    _fake(client, bad)
+    llm = _fake(client, bad)
     job = _generate(client, document["id"])
     assert run_next_job(client) is True
     stored = client.get(f"/api/jobs/{job['job_id']}").json()
@@ -257,6 +257,8 @@ def test_invalid_analyst_proposal_does_not_persist_a_graph(client: TestClient) -
     error = json.loads(stored["error"])
     assert error["code"] == "graph_validation_failed"
     assert "self_edge" in [issue["code"] for issue in error["issues"]]
+    assert len(llm.calls) == 2
+    assert "self_edge" in llm.calls[1]["messages"][-1]["content"]
     assert client.get("/api/graphs").json() == []
 
 

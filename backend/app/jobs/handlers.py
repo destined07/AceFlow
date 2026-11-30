@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from ..graph.analyst import generate_proposal
+from ..graph.analyst import build_repair_messages, generate_proposal
 from ..graph.service import load_document, persist_generated_graph
 from ..graph.validation import ensure_valid, validate_proposal
 from ..models import utcnow
@@ -32,6 +32,19 @@ async def handle_graph_generate(payload: dict[str, Any], context: JobContext) ->
         document = load_document(session, document_id, owner_id)
         proposal = await generate_proposal(context.llm, document, context.settings)
         issues = validate_proposal(proposal, document, context.settings)
+        if issues:
+            repair_messages = build_repair_messages(
+                document,
+                context.settings,
+                [issue.to_dict() for issue in issues],
+            )
+            proposal = await generate_proposal(
+                context.llm,
+                document,
+                context.settings,
+                messages=repair_messages,
+            )
+            issues = validate_proposal(proposal, document, context.settings)
         ensure_valid(issues)
         return persist_generated_graph(
             session,
