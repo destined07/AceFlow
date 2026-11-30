@@ -79,12 +79,12 @@ export function SyllabusInput({
       </div>
 
       {disabled ? (
-        <p className="mt-4 rounded-md border border-border bg-black/20 p-3 text-xs text-muted-foreground">
+        <p className="mt-4 rounded-md border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
           Create an account or sign in to ingest a syllabus.
         </p>
       ) : null}
 
-      <div role="tablist" aria-label="Syllabus format" className="mt-5 flex gap-1 rounded-lg border border-border bg-black/20 p-1">
+      <div role="tablist" aria-label="Syllabus format" className="mt-5 flex gap-1 rounded-lg border border-border bg-muted/50 p-1">
         {(["text", "pdf"] as const).map((value) => (
           <button
             key={value}
@@ -116,7 +116,7 @@ export function SyllabusInput({
             onChange={(event) => setTitle(event.target.value)}
             maxLength={200}
             disabled={disabled || submitting}
-            className="mt-1 w-full rounded-md border border-border bg-black/25 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="mt-1 w-full rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
 
@@ -130,7 +130,7 @@ export function SyllabusInput({
               required
               disabled={disabled || submitting}
               placeholder="Unit 1: Foundations…\nTopic 1: Linear equations…"
-              className="mt-1 w-full resize-y rounded-md border border-border bg-black/25 px-3 py-2 font-mono text-xs leading-5 text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+              className="mt-1 w-full resize-y rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs leading-5 text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
             />
           </label>
         ) : (
@@ -142,7 +142,7 @@ export function SyllabusInput({
               required
               disabled={disabled || submitting}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              className="mt-1 w-full rounded-md border border-border bg-black/25 px-3 py-2 text-xs text-foreground file:mr-3 file:rounded file:border-0 file:bg-primary/15 file:px-2 file:py-1 file:text-primary disabled:opacity-50"
+              className="mt-1 w-full rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground file:mr-3 file:rounded file:border-0 file:bg-primary/15 file:px-2 file:py-1 file:text-primary disabled:opacity-50"
             />
           </label>
         )}
@@ -153,13 +153,13 @@ export function SyllabusInput({
       </form>
 
       {error ? (
-        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">
+        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
           {error}
         </p>
       ) : null}
 
       {selected ? (
-        <div className="mt-4 rounded-lg border border-border bg-black/20 p-3" aria-label="Extraction metadata">
+        <div className="mt-4 rounded-lg border border-border bg-muted/50 p-3" aria-label="Extraction metadata">
           <div className="flex items-center justify-between gap-2">
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
               extraction metadata
@@ -227,7 +227,7 @@ export function SyllabusInput({
             maxLength={200}
             disabled={disabled || busy}
             placeholder="Defaults to the analyst title"
-            className="mt-1 w-full rounded-md border border-border bg-black/25 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="mt-1 w-full rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
         <Button onClick={() => selected && onGenerate(selected.id, graphTitle.trim())} disabled={!canGenerate} className="mt-3 w-full">
@@ -240,7 +240,7 @@ export function SyllabusInput({
       </div>
 
       {job ? (
-        <div className="mt-3 rounded-md border border-border bg-black/20 p-3 text-xs" aria-live="polite">
+        <div className="mt-3 rounded-md border border-border bg-muted/50 p-3 text-xs" aria-live="polite">
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
             generation job
           </p>
@@ -254,17 +254,17 @@ export function SyllabusInput({
 
       {jobFailure ? (
         <div role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs">
-          <p className="text-red-200">{jobFailure.message}</p>
+          <p className="text-red-700">{jobFailure.message}</p>
           {jobFailure.issues.length > 0 ? (
             <ul className="mt-2 space-y-1">
               {jobFailure.issues.map((issue) => (
-                <li key={`${issue.code}-${issue.path}`} className="font-mono text-[11px] text-red-100">
+                <li key={`${issue.code}-${issue.path}`} className="font-mono text-[11px] text-red-700">
                   {issue.code} · {issue.path} · {issue.message}
                 </li>
               ))}
             </ul>
           ) : null}
-          <p className="mt-2 text-red-200/80">Fix the syllabus text, ingest it again, and generate a new graph.</p>
+          <p className="mt-2 text-red-700/80">Fix the syllabus text, ingest it again, and generate a new graph.</p>
         </div>
       ) : null}
     </section>

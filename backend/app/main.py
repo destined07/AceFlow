@@ -9,7 +9,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
-from .api import auth_router, graph_router, health_router, jobs_router, syllabi_router
+from .api import (
+    auth_router,
+    demo_router,
+    graph_router,
+    health_router,
+    jobs_router,
+    syllabi_router,
+)
 from .config import Settings, get_settings
 from .db import create_db_engine, create_session_factory, init_db
 from .llm import build_llm_client
@@ -51,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(health_router, prefix="/api")
     app.include_router(auth_router, prefix="/api")
+    app.include_router(demo_router, prefix="/api")
     app.include_router(syllabi_router, prefix="/api")
     app.include_router(jobs_router, prefix="/api")
     app.include_router(graph_router, prefix="/api")

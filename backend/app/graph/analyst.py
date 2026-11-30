@@ -23,10 +23,17 @@ Rules:
 - Create a small tree: unit roots, then topic/subtopic/concept descendants.
 - Concepts must be reasonably independent, testable learning skills. Prefer
   8-40 concepts.
+- Use concise, meaningful titles: a standard technical noun phrase of 2-6
+  words (48 characters or fewer). Do not copy a full syllabus sentence. Do not
+  repeat the parent topic in a child title unless the qualifier is needed to
+  distinguish genuinely different concepts.
+- Titles must be unique within the same parent and kind. Distinguish related
+  concepts with a precise qualifier (for example, "Linear equations" and
+  "Quadratic equations"), never with generic suffixes like "part 2".
 - Every non-unit node needs a parent_id; unit roots have parent_id null.
 - source_page must be a page number present in the syllabus JSON.
 - source_quote must be copied verbatim from that page's normalized text. It
-  must be at least 8 characters and no longer than 500 characters.
+  must be at least 3 characters and no longer than 1000 characters.
 - Prerequisite edges connect concept nodes only. prerequisite_id is the skill
   that comes first; dependent_id is the skill that requires it.
 - Give every prerequisite edge a short rationale and a confidence between 0

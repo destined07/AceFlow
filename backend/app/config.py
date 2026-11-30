@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(default=168, gt=0, le=720)
     session_cookie_name: str = "aceflow_session"
 
+    demo_mode: bool = True
+    demo_email: str = "demo@aceflow.example"
+
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0, le=50 * 1024 * 1024)
     max_pdf_pages: int = Field(default=100, gt=0, le=300)
     max_extracted_chars: int = Field(default=2_000_000, gt=0, le=5_000_000)

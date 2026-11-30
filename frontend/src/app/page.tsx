@@ -60,34 +60,6 @@ const phases = [
 export default function Home() {
   return (
     <main className="mx-auto min-h-screen w-full max-w-6xl px-5 pb-16 pt-6 sm:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl border border-primary/30 bg-primary/10 font-mono text-lg font-semibold text-primary">
-            A
-          </span>
-          <span>
-            <span className="block text-base font-semibold tracking-tight">AceFlow</span>
-            <span className="block text-xs text-muted-foreground">Plan, Visualise, and Ace.</span>
-          </span>
-        </Link>
-
-        <nav className="flex items-center gap-1 rounded-full border border-border bg-card/70 p-1 text-xs text-muted-foreground backdrop-blur">
-          <span className="rounded-full bg-muted px-3 py-1.5 text-foreground">Overview</span>
-          <Link href="/studio" className="px-3 py-1.5 hover:text-foreground">
-            Studio
-          </Link>
-          <Link href="/graphs" className="px-3 py-1.5 hover:text-foreground">
-            Graph pages
-          </Link>
-          <span className="px-3 py-1.5" title="Phase 3 — not implemented">
-            Practice
-          </span>
-          <span className="px-3 py-1.5" title="Phase 4 — not implemented">
-            Review
-          </span>
-        </nav>
-      </header>
-
       <section className="grid items-start gap-12 pb-16 pt-20 lg:grid-cols-[1.1fr_0.9fr] lg:pt-28">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-primary">
@@ -134,7 +106,7 @@ export default function Home() {
 
         <div className="relative">
           <div className="absolute -inset-3 -z-10 rounded-3xl bg-primary/5 blur-2xl" />
-          <div className="rounded-2xl border border-border bg-card/85 p-5 shadow-2xl shadow-black/30 backdrop-blur">
+          <div className="rounded-2xl border border-border bg-card p-5">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
@@ -152,7 +124,7 @@ export default function Home() {
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-lg border border-border bg-black/20 p-3">
+              <div className="rounded-lg border border-border bg-muted/50 p-3">
                 <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
                   curriculum
                 </p>
@@ -161,7 +133,7 @@ export default function Home() {
                   target: versioned, editable
                 </p>
               </div>
-              <div className="rounded-lg border border-border bg-black/20 p-3">
+              <div className="rounded-lg border border-border bg-muted/50 p-3">
                 <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
                   learner
                 </p>

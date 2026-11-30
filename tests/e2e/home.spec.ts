@@ -5,6 +5,9 @@ test("homepage renders the AceFlow foundation, phase 2 status, and reads the rea
 }) => {
   await page.goto("/");
 
+  await expect(page.getByRole("button", { name: "Try demo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign up" })).toBeVisible();
   await expect(page).toHaveTitle(/AceFlow/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("A syllabus in.");
   await expect(page.getByText("Plan, Visualise, and Ace.").first()).toBeVisible();

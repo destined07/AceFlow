@@ -11,8 +11,10 @@ boundaries, threat model, and the decisions later phases must not quietly break.
 > page provenance, versioned curriculum graphs, the graph generation job, the
 > deterministic validator, and the `/studio` review UI. Phase 2 adds read-only
 > published-graph navigation and dedicated concept pages without changing that
-> schema. The learner overlay below remains a target schema; no learner tables
-> exist yet.
+> schema. Migration `0003_demo_principal` adds `users.is_demo` for a reserved,
+> ordinary user that backs the isolated **Try demo** workspace; reset deletes
+> only that principal and its owned data. The learner overlay below remains a
+> target schema; no learner tables exist yet.
 
 ## 1. System shape
 
@@ -247,6 +249,9 @@ not rely on detecting malicious sentences. We rely on:
 - Session token is 32 random bytes; only SHA-256 digest is stored.
 - Cookie: `httpOnly`, `Secure` in production, `SameSite=Lax`, bounded lifetime.
 - Session rotation on login; revoked sessions are rejected.
+- The reserved demo email cannot be registered or password-logged-in. Demo
+  start/reset issue a normal session for the demo principal only; every existing
+  owner-scoped query keeps real and demo data separated.
 - Login rate limiting is required before public deployment.
 - Every query is scoped by `user_id`; tests must include a cross-user access
   attempt for each new resource.

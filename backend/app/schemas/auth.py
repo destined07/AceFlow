@@ -19,3 +19,4 @@ class UserOut(BaseModel):
     id: str
     email: str
     created_at: str
+    is_demo: bool = False

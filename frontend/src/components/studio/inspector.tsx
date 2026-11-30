@@ -98,7 +98,7 @@ function NodeEditor({
             onChange={(event) => setTitle(event.target.value)}
             maxLength={200}
             disabled={readOnly || saving || busy}
-            className="mt-1 w-full rounded-md border border-border bg-black/25 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="mt-1 w-full rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
         <label className="block text-xs text-muted-foreground">
@@ -109,7 +109,7 @@ function NodeEditor({
             rows={3}
             maxLength={2000}
             disabled={readOnly || saving || busy}
-            className="mt-1 w-full resize-y rounded-md border border-border bg-black/25 px-3 py-2 text-xs leading-5 text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            className="mt-1 w-full resize-y rounded-md border border-border bg-muted/50 px-3 py-2 text-xs leading-5 text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
           />
         </label>
         <Button
@@ -122,7 +122,7 @@ function NodeEditor({
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">
+        <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
           {error}
         </p>
       ) : null}
@@ -229,7 +229,7 @@ export function Inspector({
           ) : null}
         </div>
       ) : (
-        <p className="mt-5 rounded-lg border border-dashed border-border bg-black/10 p-4 text-xs leading-5 text-muted-foreground">
+        <p className="mt-5 rounded-lg border border-dashed border-border bg-muted/50 p-4 text-xs leading-5 text-muted-foreground">
           Select a concept or a prerequisite in the canvas to inspect its rationale, origin, and
           provenance.
         </p>
@@ -269,7 +269,7 @@ export function Inspector({
       </div>
 
       {error ? (
-        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">
+        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
           {error}
         </p>
       ) : null}

@@ -17,6 +17,7 @@ import {
   type GraphSummaryOut,
   type User,
 } from "@/lib/api";
+import { notifyAuthChanged, subscribeAuthChanged } from "@/lib/auth-events";
 import { Button } from "@/components/ui/button";
 import { AuthCard } from "./auth-card";
 import { GraphCanvas } from "./graph-canvas";
@@ -80,6 +81,19 @@ export function Studio() {
     };
   }, [refreshWorkspace]);
 
+  useEffect(
+    () =>
+      subscribeAuthChanged((current) => {
+        setUser(current);
+        setLoadError(null);
+        resetWorkspace();
+        if (current) {
+          void refreshWorkspace().catch((caught: unknown) => setLoadError(describeError(caught)));
+        }
+      }),
+    [refreshWorkspace],
+  );
+
   const graphIdToLoad = user ? selectedGraphId : null;
 
   useEffect(() => {
@@ -93,6 +107,7 @@ export function Studio() {
         if (!active) return;
         if (caught instanceof ApiError && caught.status === 401) {
           setUser(null);
+          notifyAuthChanged(null);
           resetWorkspace();
           setLoadError("Session expired. Sign in again.");
         } else {
@@ -120,14 +135,10 @@ export function Studio() {
 
   function handleAuthenticated(current: User) {
     setUser(current);
+    notifyAuthChanged(current);
     setLoadError(null);
-    void refreshWorkspace().catch((caught: unknown) => setLoadError(describeError(caught)));
-  }
-
-  function handleSignedOut() {
-    setUser(null);
     resetWorkspace();
-    setNotice("Signed out. The session cookie was revoked.");
+    void refreshWorkspace().catch((caught: unknown) => setLoadError(describeError(caught)));
   }
 
   async function handleGenerate(documentId: string, title: string) {
@@ -172,6 +183,7 @@ export function Studio() {
       if (token !== pollToken.current) return;
       if (caught instanceof ApiError && caught.status === 401) {
         setUser(null);
+        notifyAuthChanged(null);
         resetWorkspace();
         setLoadError("Session expired. Sign in again.");
         return;
@@ -199,30 +211,6 @@ export function Studio() {
 
   return (
     <div className="mx-auto w-full max-w-[1600px] px-5 pb-16 pt-6 sm:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl border border-primary/30 bg-primary/10 font-mono text-lg font-semibold text-primary">
-            A
-          </span>
-          <span>
-            <span className="block text-base font-semibold tracking-tight">AceFlow</span>
-            <span className="block text-xs text-muted-foreground">Plan, Visualise, and Ace.</span>
-          </span>
-        </Link>
-        <nav className="flex items-center gap-1 rounded-full border border-border bg-card/70 p-1 text-xs text-muted-foreground">
-          <Link href="/" className="px-3 py-1.5 hover:text-foreground">
-            Overview
-          </Link>
-          <span className="rounded-full bg-muted px-3 py-1.5 text-foreground">Studio</span>
-          <Link href="/graphs" className="px-3 py-1.5 hover:text-foreground">
-            Graph pages
-          </Link>
-          <span className="px-3 py-1.5" title="Phase 3 — not implemented">
-            Practice
-          </span>
-        </nav>
-      </header>
-
       <div className="mt-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-primary">
@@ -240,7 +228,7 @@ export function Studio() {
       </div>
 
       {loadError ? (
-        <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+        <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700">
           {loadError}
         </p>
       ) : null}
@@ -255,7 +243,7 @@ export function Studio() {
 
       <div className="mt-6 grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)_330px]">
         <div className="space-y-5">
-          <AuthCard user={user} onAuthenticated={handleAuthenticated} onSignedOut={handleSignedOut} />
+          <AuthCard user={user} onAuthenticated={handleAuthenticated} />
           <SyllabusInput
             documents={documents}
             selectedDocumentId={selectedDocumentId}
@@ -289,7 +277,7 @@ export function Studio() {
               </Button>
             </div>
             {graphs.length === 0 ? (
-              <p className="mt-4 rounded-lg border border-dashed border-border bg-black/10 p-4 text-xs text-muted-foreground">
+              <p className="mt-4 rounded-lg border border-dashed border-border bg-muted/50 p-4 text-xs text-muted-foreground">
                 No graphs yet. Ingest a syllabus and generate one.
               </p>
             ) : (
@@ -307,7 +295,7 @@ export function Studio() {
                       className={`w-full rounded-lg border p-3 text-left transition-colors ${
                         summary.id === selectedGraphId
                           ? "border-primary/50 bg-primary/10"
-                          : "border-border bg-black/15 hover:border-primary/25"
+                          : "border-border bg-muted/50 hover:border-primary/25"
                       }`}
                     >
                       <span className="block truncate text-sm font-medium">{summary.title}</span>

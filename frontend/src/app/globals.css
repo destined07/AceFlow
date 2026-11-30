@@ -1,19 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --background: #07100e;
-  --foreground: #f2f7f4;
-  --card: #0b1713;
-  --card-foreground: #f2f7f4;
-  --muted: #11211c;
-  --muted-foreground: #91a69d;
-  --border: #1c3029;
-  --primary: #7cf5c4;
-  --primary-foreground: #042018;
-  --accent: #f0c674;
-  --accent-foreground: #251a05;
-  --ring: #7cf5c4;
-  --radius: 0.9rem;
+  --background: #f7f9f8;
+  --foreground: #18221e;
+  --card: #ffffff;
+  --card-foreground: #18221e;
+  --muted: #eef2f0;
+  --muted-foreground: #62736c;
+  --border: #dbe4df;
+  --primary: #1f7a5c;
+  --primary-foreground: #ffffff;
+  --accent: #a8641c;
+  --accent-foreground: #ffffff;
+  --ring: #2f8f6c;
+  --radius: 0.75rem;
 }
 
 @theme inline {
@@ -40,36 +40,41 @@
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 12% -10%, rgba(124, 245, 196, 0.11), transparent 34rem),
-    radial-gradient(circle at 88% 8%, rgba(240, 198, 116, 0.08), transparent 28rem),
-    var(--color-background);
+  background: var(--color-background);
   color: var(--color-foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-body::before {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  content: "";
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse at top, black 20%, transparent 72%);
-  pointer-events: none;
-}
-
 ::selection {
   background: var(--color-primary);
   color: var(--color-primary-foreground);
+}
+
+.react-flow__controls-button {
+  border-bottom-color: var(--color-border);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  fill: var(--color-foreground);
+}
+
+.react-flow__controls-button:hover {
+  background: var(--color-muted);
+}
+
+.react-flow__minimap {
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-card);
+}
+
+.react-flow__edge-textbg {
+  fill: var(--color-card);
 }
 
 @keyframes soft-pulse {

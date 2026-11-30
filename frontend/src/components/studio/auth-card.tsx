@@ -1,26 +1,37 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { ApiError, login, logout, register, type User } from "@/lib/api";
+import { ApiError, login, register, type User } from "@/lib/api";
+import { subscribeAuthIntent } from "@/lib/auth-events";
 import { cn } from "@/lib/utils";
 import { describeError } from "./types";
 
 type Props = {
   user: User | null;
   onAuthenticated: (user: User) => void;
-  onSignedOut: () => void;
 };
 
 type Mode = "register" | "login";
 
-export function AuthCard({ user, onAuthenticated, onSignedOut }: Props) {
-  const [mode, setMode] = useState<Mode>("register");
+export function AuthCard({ user, onAuthenticated }: Props) {
+  const [mode, setMode] = useState<Mode>(() => {
+    if (typeof window === "undefined") return "register";
+    const requested = new URLSearchParams(window.location.search).get("auth");
+    return requested === "login" ? "login" : "register";
+  });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeAuthIntent((next) => {
+      setMode(next);
+      setError(null);
+    });
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,25 +51,14 @@ export function AuthCard({ user, onAuthenticated, onSignedOut }: Props) {
     }
   }
 
-  async function signOut() {
-    setBusy(true);
-    setError(null);
-    try {
-      await logout();
-      onSignedOut();
-    } catch (caught) {
-      setError(describeError(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <section className="rounded-xl border border-border bg-card/70 p-5" aria-label="Account">
+    <section id="account" className="scroll-mt-24 rounded-xl border border-border bg-card p-5" aria-label="Account">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary">01 · account</p>
-          <h2 className="mt-1 text-lg font-semibold tracking-tight">Your workspace</h2>
+          <h2 className="mt-1 text-lg font-semibold tracking-tight">
+            {user ? "Your workspace" : "Sign in to continue"}
+          </h2>
         </div>
         <span className="rounded-full border border-border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
           httpOnly cookie
@@ -68,16 +68,19 @@ export function AuthCard({ user, onAuthenticated, onSignedOut }: Props) {
       {user ? (
         <div className="mt-5 space-y-3">
           <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
-            <p className="text-[11px] text-muted-foreground">Signed in as</p>
+            <p className="text-[11px] text-muted-foreground">
+              {user.is_demo ? "Demo session active" : "Signed in as"}
+            </p>
             <p className="mt-1 break-all font-mono text-sm text-foreground">{user.email}</p>
           </div>
-          <Button variant="outline" onClick={() => void signOut()} disabled={busy} className="w-full">
-            {busy ? "Signing out…" : "Log out"}
-          </Button>
+          <p className="text-[11px] leading-5 text-muted-foreground">
+            Use the account menu in the header to {user.is_demo ? "reset or leave" : "manage"} this
+            session.
+          </p>
         </div>
       ) : (
         <>
-          <div role="tablist" aria-label="Account mode" className="mt-5 flex gap-1 rounded-lg border border-border bg-black/20 p-1">
+          <div role="tablist" aria-label="Account mode" className="mt-5 flex gap-1 rounded-lg border border-border bg-muted/50 p-1">
             {(["register", "login"] as const).map((value) => (
               <button
                 key={value}
@@ -109,7 +112,7 @@ export function AuthCard({ user, onAuthenticated, onSignedOut }: Props) {
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="mt-1 w-full rounded-md border border-border bg-black/25 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
             <label className="block text-xs text-muted-foreground">
@@ -121,7 +124,7 @@ export function AuthCard({ user, onAuthenticated, onSignedOut }: Props) {
                 minLength={mode === "register" ? 10 : undefined}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="mt-1 w-full rounded-md border border-border bg-black/25 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
             {mode === "register" ? (
@@ -135,7 +138,7 @@ export function AuthCard({ user, onAuthenticated, onSignedOut }: Props) {
       )}
 
       {error ? (
-        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">
+        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
           {error}
         </p>
       ) : null}

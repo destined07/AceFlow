@@ -8,10 +8,13 @@ The concept graph is the central object. Completion is not mastery.
 
 > **Status: Phase 2 — interactive concept graph and learning workspace.** The
 > Phase 1 ingestion/review pipeline is intact, and published graphs are now
-> explorable through `/graphs/[graphId]` with search, filtering, relationship
-> highlighting, and dedicated `/learn/[graphId]/[conceptId]` pages backed by
-> syllabus provenance. No learner state, quizzes, mastery, recommendations,
-> Manim, or eval results are claimed yet.
+> explorable through `/graphs/[graphId]` with top-down DAG layout, topic group
+> collapse, search, filtering, relationship highlighting, an on-demand concept
+> inspector, and dedicated `/learn/[graphId]/[conceptId]` pages backed by
+> syllabus provenance. A reserved, isolated **Try demo** workspace lets
+> evaluators exercise the authenticated flow without signing up. No learner
+> state, quizzes, mastery, recommendations, Manim, or eval results are claimed
+> yet.
 
 ![AceFlow Phase 0 home](docs/screenshots/phase0-home.png)
 
@@ -46,8 +49,9 @@ same table. Sharing and collaborative editing are not implemented.
 | Area | Implemented | Evidence |
 | --- | --- | --- |
 | Backend | FastAPI app factory, `/api/health`, CORS, bounded config | `backend/tests/test_health.py` |
-| Database | SQLAlchemy models + Alembic `0001_initial` / `0002_phase1` | `uv run alembic upgrade head` |
+| Database | SQLAlchemy models + Alembic `0001_initial` / `0002_phase1` / `0003_demo_principal` | `uv run alembic upgrade head` |
 | Auth | Registration/login/logout with argon2id and httpOnly session cookies | `backend/tests/test_phase1_api.py` |
+| Guided demo | Reserved demo principal, seeded synthetic graph, isolated data, reset/exit, global header CTAs | `backend/tests/test_demo_mode.py`, `tests/e2e/demo.spec.ts` |
 | Ingestion | Pasted text and text-based PDF extraction with page-level provenance, size/page/time bounds | `backend/tests/test_phase1_ingest.py` |
 | Worker | Claim/lease/retry/complete loop, `ping` and `graph.generate` handlers | `backend/tests/test_jobs.py`, `test_phase1_api.py` |
 | LLM | `LLMClient`, deterministic `FakeLLMClient`, OpenRouter-compatible client | `backend/tests/test_fake_llm.py`, `test_openai_compat.py` |
@@ -78,6 +82,7 @@ Open:
 - Web: <http://localhost:3000>
 - Studio: <http://localhost:3000/studio>
 - Published graphs: <http://localhost:3000/graphs>
+- Guided demo: choose **Try demo** in the header (no signup required)
 - API docs: <http://localhost:8000/docs>
 - Health: <http://localhost:8000/api/health>
 

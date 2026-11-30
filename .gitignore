@@ -20,6 +20,7 @@ next-env.d.ts
 # Local state
 .env
 .env.local
+.env.mongodb
 var/
 *.db
 *.sqlite3

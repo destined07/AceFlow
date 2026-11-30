@@ -8,7 +8,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { ApiError, getConceptDetail, type ConceptDetail, type ConceptSummary } from "@/lib/api";
 import { describeError } from "@/components/studio/types";
 import { cn } from "@/lib/utils";
-import { WorkspaceNav } from "./workspace-nav";
 
 type Props = {
   graphId: string;
@@ -32,7 +31,7 @@ function SummaryLink({
     <Link
       href={conceptHref(graphId, node.id)}
       aria-label={label ? `${label}: ${node.title}` : node.title}
-      className="group flex items-start justify-between gap-3 rounded-lg border border-border bg-black/20 p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
+      className="group flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/50 p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
     >
       <span>
         <span className="block text-sm font-medium">{node.title}</span>
@@ -74,9 +73,7 @@ export function ConceptPage({ graphId, conceptId }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-[1400px] px-5 pb-16 pt-6 sm:px-8">
-      <WorkspaceNav active="graphs" />
-
-      <nav aria-label="Breadcrumb" className="mt-8 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <nav aria-label="Breadcrumb" className="mt-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Link href="/graphs" className="hover:text-foreground">
           Graphs
         </Link>
@@ -95,7 +92,7 @@ export function ConceptPage({ graphId, conceptId }: Props) {
       {error ? (
         <div className="mt-10 rounded-xl border border-red-500/30 bg-red-500/10 p-6">
           <h1 className="text-xl font-semibold">Concept unavailable</h1>
-          <p className="mt-2 text-sm text-red-100">{error}</p>
+          <p className="mt-2 text-sm text-red-700">{error}</p>
           <Link
             href="/graphs"
             className={buttonVariants({ variant: "outline", size: "sm", className: "mt-4" })}

@@ -21,6 +21,7 @@ export type User = {
   id: string;
   email: string;
   created_at: string;
+  is_demo: boolean;
 };
 
 export type DocumentOut = {
@@ -326,6 +327,14 @@ export async function login(email: string, password: string): Promise<User> {
 
 export async function logout(): Promise<void> {
   await request<void>("/api/auth/logout", { method: "POST" });
+}
+
+export async function startDemo(): Promise<User> {
+  return request<User>("/api/demo/start", { method: "POST" });
+}
+
+export async function resetDemo(): Promise<User> {
+  return request<User>("/api/demo/reset", { method: "POST" });
 }
 
 export async function getMe(): Promise<User> {

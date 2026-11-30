@@ -7,7 +7,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { describeError } from "@/components/studio/types";
 import { ApiError, getPublishedGraph, type GraphOut } from "@/lib/api";
 import { GraphExplorer } from "./graph-explorer";
-import { WorkspaceNav } from "./workspace-nav";
 
 type Props = {
   graphId: string;
@@ -46,9 +45,7 @@ export function GraphWorkspace({ graphId, initialConceptId, initialModuleId }: P
 
   return (
     <div className="mx-auto w-full max-w-[1600px] px-5 pb-16 pt-6 sm:px-8">
-      <WorkspaceNav active="graphs" />
-
-      <div className="mt-10">
+      <div className="mt-6">
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading published graph…</p>
         ) : null}
@@ -56,7 +53,7 @@ export function GraphWorkspace({ graphId, initialConceptId, initialModuleId }: P
         {error ? (
           <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6">
             <h1 className="text-xl font-semibold">Graph unavailable</h1>
-            <p className="mt-2 text-sm text-red-100">{error}</p>
+            <p className="mt-2 text-sm text-red-700">{error}</p>
             <Link
               href="/graphs"
               className={buttonVariants({ variant: "outline", size: "sm", className: "mt-4" })}

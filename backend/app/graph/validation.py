@@ -108,6 +108,60 @@ def _content_issues(path: str, value: str) -> list[ValidationIssue]:
     return issues
 
 
+def _title_key(title: str) -> str:
+    return " ".join(title.casefold().split())
+
+
+def _title_tokens(title: str) -> frozenset[str]:
+    tokens: set[str] = set()
+    for raw in re.findall(r"[a-z0-9]+", title.casefold()):
+        token = raw[:-1] if len(raw) > 3 and raw.endswith("s") else raw
+        tokens.add(token)
+    return frozenset(tokens)
+
+
+def _title_issues(nodes: list[NodeData]) -> list[ValidationIssue]:
+    """Report duplicate/near-duplicate siblings without merging their identities."""
+    issues: list[ValidationIssue] = []
+    seen: dict[tuple[str, str | None, str], list[NodeData]] = {}
+    for node in nodes:
+        key = (node.kind, node.parent_id, _title_key(node.title))
+        if key in seen:
+            issues.append(
+                ValidationIssue(
+                    "duplicate_title",
+                    f"concepts.{node.id}.title",
+                    "A sibling with the same title already exists; give it a precise qualifier.",
+                )
+            )
+        else:
+            seen[key] = [node]
+
+    siblings: dict[tuple[str, str | None], list[NodeData]] = {}
+    for node in nodes:
+        siblings.setdefault((node.kind, node.parent_id), []).append(node)
+    for group in siblings.values():
+        for index, node in enumerate(group):
+            tokens = _title_tokens(node.title)
+            if len(tokens) < 2:
+                continue
+            for other in group[index + 1 :]:
+                other_tokens = _title_tokens(other.title)
+                if len(other_tokens) < 2 or _title_key(node.title) == _title_key(other.title):
+                    continue
+                union = tokens | other_tokens
+                similarity = len(tokens & other_tokens) / len(union) if union else 0.0
+                if similarity >= 0.8:
+                    issues.append(
+                        ValidationIssue(
+                            "near_duplicate_title",
+                            f"concepts.{other.id}.title",
+                            "This title is nearly identical to a sibling; use a distinct term.",
+                        )
+                    )
+    return issues
+
+
 def _cycle_path(adjacency: dict[str, list[str]]) -> list[str] | None:
     state: dict[str, int] = {}
     stack: list[str] = []
@@ -172,6 +226,8 @@ def _validate_structure(
             issues.append(
                 ValidationIssue("invalid_kind", f"concepts.{node.id}.kind", "Unknown concept kind.")
             )
+
+    issues.extend(_title_issues(nodes))
 
     if not any(node.kind == "unit" for node in nodes):
         issues.append(

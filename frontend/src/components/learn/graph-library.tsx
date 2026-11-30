@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { AuthCard } from "@/components/studio/auth-card";
 import { describeError } from "@/components/studio/types";
 import { ApiError, getMe, listGraphs, type GraphSummaryOut, type User } from "@/lib/api";
-import { WorkspaceNav } from "./workspace-nav";
+import { notifyAuthChanged, subscribeAuthChanged } from "@/lib/auth-events";
 
 export function GraphLibrary() {
   const [user, setUser] = useState<User | null>(null);
@@ -27,6 +27,7 @@ export function GraphLibrary() {
     } catch (caught: unknown) {
       if (caught instanceof ApiError && caught.status === 401) {
         setUser(null);
+        notifyAuthChanged(null);
         setGraphs([]);
         return;
       }
@@ -55,10 +56,19 @@ export function GraphLibrary() {
     };
   }, [load]);
 
+  useEffect(
+    () =>
+      subscribeAuthChanged((current) => {
+        setUser(current);
+        setError(null);
+        setGraphs([]);
+        if (current) void load();
+      }),
+    [load],
+  );
+
   return (
     <div className="mx-auto w-full max-w-[1200px] px-5 pb-16 pt-6 sm:px-8">
-      <WorkspaceNav active="graphs" />
-
       <section className="mt-10 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary">
@@ -91,7 +101,7 @@ export function GraphLibrary() {
               </div>
 
               {error ? (
-                <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+                <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700">
                   {error}
                 </p>
               ) : null}
@@ -152,13 +162,10 @@ export function GraphLibrary() {
         <AuthCard
           user={user}
           onAuthenticated={(current) => {
+            notifyAuthChanged(current);
             setUser(current);
             setError(null);
             void load();
-          }}
-          onSignedOut={() => {
-            setUser(null);
-            setGraphs([]);
           }}
         />
       </section>
