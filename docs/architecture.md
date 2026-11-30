@@ -9,12 +9,15 @@ boundaries, threat model, and the decisions later phases must not quietly break.
 
 > Status: Phase 1 implements `users`, `sessions`, `jobs`, syllabus documents and
 > page provenance, versioned curriculum graphs, the graph generation job, the
-> deterministic validator, and the `/studio` review UI. Phase 2 adds read-only
-> published-graph navigation and dedicated concept pages without changing that
-> schema. Migration `0003_demo_principal` adds `users.is_demo` for a reserved,
-> ordinary user that backs the isolated **Try demo** workspace; reset deletes
-> only that principal and its owned data. The learner overlay below remains a
-> target schema; no learner tables exist yet.
+> deterministic validator, and review/publish APIs. Phase 2 adds read-only
+> published-graph navigation, dedicated concept pages, a learner-first map with
+> an on-demand concept panel, and a secondary review UI at
+> `/studio/review/[graphId]`, without changing that schema. The learner map's
+> **Generate video** action is a placeholder that creates no job. Migration
+> `0003_demo_principal` adds `users.is_demo` for a reserved, ordinary user that
+> backs the isolated **Try demo** workspace; reset deletes only that principal
+> and its owned data. The learner overlay below remains a target schema; no
+> learner tables exist yet.
 
 ## 1. System shape
 
@@ -325,7 +328,8 @@ Implemented now:
 - Strict `ProposedGraph` schema and the `graph.generate` worker handler.
 - Deterministic validation of hierarchy, DAG edges, spans, content safety, and bounds.
 - Graph review/editing/validation/publish APIs with immutable published versions.
-- `/studio` UI for ingestion, job polling, graph inspection, editing, and publishing.
+- `/studio` UI for ingestion and job polling; graph inspection, editing,
+  validation, and publishing moved to `/studio/review/[graphId]` in Phase 2.
 - Tests for extraction bounds, invalid proposals, prompt injection, tracing redaction,
   persistence/versioning, owner isolation, and the FakeLLMClient workflow.
 
@@ -351,17 +355,29 @@ Implemented now:
 - Reads reuse the existing owner-scoped graph loader and eager-load versions,
   document, nodes, spans, and only the accepted edges attached to the requested
   concept. No learner overlay table or second source of truth was introduced.
-- `/graphs` lists published versions; `/graphs/[graphId]` renders the React Flow
-  explorer with search, module focus, selection, directional edge styling, fit /
-  reset / focus controls, and prerequisite-dependent highlighting.
+- `/studio` is a minimal learner entry point: optional title, pasted syllabus or
+  text-based PDF, and one **Generate learning map** action. A successful job
+  opens the new draft directly at `/graphs/[graphId]`.
+- `/graphs` lists the learner's maps; `/graphs/[graphId]` renders a flat,
+  top-down React Flow DAG with search, unit filtering, fit/reset/focus controls,
+  directional hierarchy and accepted-prerequisite edges, prerequisite-dependent
+  highlighting, and an on-demand concept panel. On narrow viewports the panel
+  becomes a dismissible drawer. Completion ticks are local-only.
+- The learner concept panel shows recorded overview, source quote, subtopics,
+  relationships, previous/next navigation, and **Open full learning page**. The
+  **Generate video** entry opens an explicit "not available yet" dialog and
+  creates no job or stored asset.
 - `/learn/[graphId]/[conceptId]` is a directly loadable, refresh-safe concept
   page with provenance, relationship navigation, module position, and return to
   the graph with the selected concept encoded in the URL.
+- Draft maps expose a secondary `/studio/review/[graphId]` route for edge review,
+  node editing, validation, publishing, and creating a new draft. Published maps
+  are immutable and do not expose the review link in the learner map.
 
-Explicitly not in Phase 2: lesson/explanation generation, quizzes, tutoring,
-conversational learning, mastery/BKT, recommendations, revision scheduling,
-analytics, Manim, sharing, and collaborative editing. Phase 3 requires separate
-authorization.
+Explicitly not in Phase 2: lesson/explanation generation, video rendering
+(including Manim), quizzes, tutoring, conversational learning, mastery/BKT,
+recommendations, revision scheduling, analytics, sharing, and collaborative
+editing. Phase 3 requires separate authorization.
 
 ## 11. Decisions
 
@@ -384,6 +400,14 @@ authorization.
 9. **Provenance is the only explanation source in Phase 2.** The concept page
    shows recorded descriptions, source quotes, and accepted-edge rationale. It
    never fabricates teaching content.
+10. **The learner map and review tools are separate routes.** `/graphs/[graphId]`
+    stays focused on reading and navigation; editing and publishing live at
+    `/studio/review/[graphId]`. This keeps draft mechanics out of the concept
+    view without changing authorization or the graph API.
+11. **Video is an honest placeholder.** The concept view exposes the entry point
+    but no generation endpoint, job handler, storage, or renderer. The dialog
+    states that video is not available; it must not imply Manim or a future
+    renderer is wired up.
 
 ## 12. Open questions for later phases
 

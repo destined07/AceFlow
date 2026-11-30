@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { GraphLibrary } from "@/components/learn/graph-library";
 
 export const metadata: Metadata = {
-  title: "Published graphs",
-  description: "Open published AceFlow syllabus graphs for exploration.",
+  title: "Your learning maps",
+  description: "Open and continue your AceFlow learning maps.",
 };
 
 export default function GraphsPage() {

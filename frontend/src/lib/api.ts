@@ -384,6 +384,19 @@ export async function getPublishedGraph(graphId: string): Promise<GraphOut> {
   return request<GraphOut>(`/api/graphs/${encodeURIComponent(graphId)}/published`);
 }
 
+/**
+ * Prefer the immutable published version, then fall back to the owner's draft.
+ * This lets "Generate learning map" open a brand-new draft without publishing it.
+ */
+export async function getLearnableGraph(graphId: string): Promise<GraphOut> {
+  try {
+    return await getPublishedGraph(graphId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return getGraph(graphId);
+    throw error;
+  }
+}
+
 export async function searchConcepts(
   graphId: string,
   options: { query?: string; moduleId?: string; limit?: number } = {},

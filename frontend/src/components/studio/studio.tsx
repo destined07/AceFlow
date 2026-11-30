@@ -2,60 +2,48 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Compass, RotateCcw, Sparkles } from "lucide-react";
 
 import {
   ApiError,
   generateGraph,
-  getGraph,
   getJob,
   getMe,
-  listDocuments,
+  ingestPdf,
+  ingestText,
   listGraphs,
   parseJobError,
-  type DocumentOut,
-  type GraphOut,
   type GraphSummaryOut,
   type User,
 } from "@/lib/api";
 import { notifyAuthChanged, subscribeAuthChanged } from "@/lib/auth-events";
-import { Button } from "@/components/ui/button";
 import { AuthCard } from "./auth-card";
-import { GraphCanvas } from "./graph-canvas";
-import { Inspector } from "./inspector";
-import { SyllabusInput } from "./syllabus-input";
-import { ValidationPanel } from "./validation-panel";
-import { describeError, type JobFailure, type JobView } from "./types";
+import { LearningStarter, type StarterInput } from "./learning-starter";
+import { describeError, type JobFailure } from "./types";
 
 const POLL_DELAY_MS = 500;
 const MAX_POLLS = 120;
+
+type Stage = "reading" | "generating" | null;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function Studio() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [documents, setDocuments] = useState<DocumentOut[]>([]);
-  const [graphs, setGraphs] = useState<GraphSummaryOut[]>([]);
-  const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
-  const [selectedGraphId, setSelectedGraphId] = useState<string | null>(null);
-  const [graph, setGraph] = useState<GraphOut | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [job, setJob] = useState<JobView | null>(null);
-  const [jobFailure, setJobFailure] = useState<JobFailure | null>(null);
+  const [stage, setStage] = useState<Stage>(null);
+  const [maps, setMaps] = useState<GraphSummaryOut[]>([]);
+  const [failure, setFailure] = useState<JobFailure | null>(null);
   const pollToken = useRef(0);
 
-  const refreshWorkspace = useCallback(async () => {
-    const [nextDocuments, nextGraphs] = await Promise.all([listDocuments(), listGraphs()]);
-    setDocuments(nextDocuments);
-    setGraphs(nextGraphs);
-    setSelectedDocumentId((current) => current ?? nextDocuments[0]?.id ?? null);
-    setSelectedGraphId((current) => current ?? nextGraphs[0]?.id ?? null);
+  const refreshMaps = useCallback(async () => {
+    setMaps(await listGraphs());
   }, []);
 
   useEffect(() => {
@@ -64,7 +52,7 @@ export function Studio() {
       .then((current) => {
         if (!active) return;
         setUser(current);
-        return refreshWorkspace().catch((caught: unknown) => {
+        return refreshMaps().catch((caught: unknown) => {
           if (active) setLoadError(describeError(caught));
         });
       })
@@ -74,318 +62,233 @@ export function Studio() {
       .finally(() => {
         if (active) setAuthReady(true);
       });
-
     return () => {
       active = false;
       pollToken.current += 1;
     };
-  }, [refreshWorkspace]);
+  }, [refreshMaps]);
 
   useEffect(
     () =>
       subscribeAuthChanged((current) => {
         setUser(current);
         setLoadError(null);
-        resetWorkspace();
+        setFailure(null);
+        pollToken.current += 1;
         if (current) {
-          void refreshWorkspace().catch((caught: unknown) => setLoadError(describeError(caught)));
+          void refreshMaps().catch((caught: unknown) => setLoadError(describeError(caught)));
+        } else {
+          setMaps([]);
         }
       }),
-    [refreshWorkspace],
+    [refreshMaps],
   );
 
-  const graphIdToLoad = user ? selectedGraphId : null;
-
-  useEffect(() => {
-    if (!graphIdToLoad) return;
-    let active = true;
-    getGraph(graphIdToLoad)
-      .then((loaded) => {
-        if (active) setGraph(loaded);
-      })
-      .catch((caught: unknown) => {
-        if (!active) return;
-        if (caught instanceof ApiError && caught.status === 401) {
-          setUser(null);
-          notifyAuthChanged(null);
-          resetWorkspace();
-          setLoadError("Session expired. Sign in again.");
-        } else {
-          setLoadError(describeError(caught));
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [graphIdToLoad]);
-
-  function resetWorkspace() {
+  function resetToSignedOut() {
     pollToken.current += 1;
-    setDocuments([]);
-    setGraphs([]);
-    setGraph(null);
-    setSelectedDocumentId(null);
-    setSelectedGraphId(null);
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    setJob(null);
-    setJobFailure(null);
-    setNotice(null);
+    setUser(null);
+    notifyAuthChanged(null);
+    setMaps([]);
+    setBusy(false);
+    setStage(null);
+    setFailure(null);
   }
 
   function handleAuthenticated(current: User) {
     setUser(current);
     notifyAuthChanged(current);
     setLoadError(null);
-    resetWorkspace();
-    void refreshWorkspace().catch((caught: unknown) => setLoadError(describeError(caught)));
+    setFailure(null);
+    void refreshMaps().catch((caught: unknown) => setLoadError(describeError(caught)));
   }
 
-  async function handleGenerate(documentId: string, title: string) {
+  async function handleGenerate(input: StarterInput) {
     const token = ++pollToken.current;
     setBusy(true);
-    setJobFailure(null);
-    setNotice(null);
+    setFailure(null);
+    setStage("reading");
     try {
-      const queued = await generateGraph(documentId, title || null);
+      const document =
+        input.mode === "text"
+          ? await ingestText(input.title || "Untitled syllabus", input.text)
+          : await ingestPdf(input.file as File, input.title || undefined);
       if (token !== pollToken.current) return;
-      setJob({
-        id: queued.job_id,
-        status: "queued",
-        attempts: 0,
-        error: null,
-        result: null,
-      });
+
+      setStage("generating");
+      const queued = await generateGraph(document.id, input.title || null);
+      if (token !== pollToken.current) return;
 
       for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
         await wait(POLL_DELAY_MS);
         if (token !== pollToken.current) return;
-        const status = await getJob(queued.job_id);
+        const job = await getJob(queued.job_id);
         if (token !== pollToken.current) return;
-        setJob(status);
 
-        if (status.status === "succeeded") {
-          await refreshWorkspace();
-          if (status.result?.graph_id) setSelectedGraphId(status.result.graph_id);
-          setNotice("Graph generated as a proposal. Review prerequisites before publishing.");
+        if (job.status === "succeeded") {
+          await refreshMaps().catch(() => undefined);
+          const graphId = job.result?.graph_id;
+          if (graphId) {
+            router.push(`/graphs/${encodeURIComponent(graphId)}`);
+          } else {
+            setFailure({ message: "The graph finished without an id. Open My maps to continue.", issues: [] });
+          }
           return;
         }
-        if (status.status === "failed") {
-          setJobFailure(parseJobError(status.error));
+        if (job.status === "failed") {
+          setFailure(parseJobError(job.error));
           return;
         }
       }
-      setJobFailure({
-        message: `Generation was still running after ${MAX_POLLS} status checks. Refresh the graph list later.`,
+      setFailure({
+        message: "The map is taking longer than expected. It may still finish; check My maps in a moment.",
         issues: [],
       });
     } catch (caught) {
       if (token !== pollToken.current) return;
       if (caught instanceof ApiError && caught.status === 401) {
-        setUser(null);
-        notifyAuthChanged(null);
-        resetWorkspace();
+        resetToSignedOut();
         setLoadError("Session expired. Sign in again.");
         return;
       }
-      setJobFailure({
+      setFailure({
         message: describeError(caught),
         issues: caught instanceof ApiError ? caught.issues : [],
       });
     } finally {
-      if (token === pollToken.current) setBusy(false);
+      if (token === pollToken.current) {
+        setBusy(false);
+        setStage(null);
+      }
     }
   }
 
-  async function handleGraphChange(updated?: GraphOut) {
-    if (updated) {
-      setGraph(updated);
-    } else if (selectedGraphId) {
-      setGraph(await getGraph(selectedGraphId));
-    }
-    await refreshWorkspace();
-    setNotice("Graph updated.");
+  if (!authReady) {
+    return (
+      <div className="mx-auto flex min-h-[60vh] w-full max-w-xl flex-col items-center justify-center px-5">
+        <span className="size-8 animate-spin rounded-full border-2 border-border border-t-primary" />
+        <p className="mt-4 text-sm text-muted-foreground">Checking your workspace…</p>
+      </div>
+    );
   }
 
-  const readOnly = !graph || graph.version.status === "published" || graph.status !== "draft";
-
-  return (
-    <div className="mx-auto w-full max-w-[1600px] px-5 pb-16 pt-6 sm:px-8">
-      <div className="mt-10 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-primary">
-            Phase 1 · syllabus → graph
-          </div>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Ingest a syllabus, generate a prerequisite-aware graph, review the model proposal, then
-            publish a validated version. Quizzes, tutoring, and mastery are not part of this phase.
+  if (!user) {
+    return (
+      <main className="mx-auto w-full max-w-md px-5 pb-20 pt-14 sm:pt-20">
+        <div className="text-center">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+            <Compass className="size-6" aria-hidden />
+          </span>
+          <h1 className="mt-5 text-4xl font-semibold tracking-tight">What do you want to learn?</h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Paste a syllabus, generate a visual learning map, and work through it one concept at a
+            time. Sign in to save your maps.
           </p>
         </div>
-        <p className="max-w-sm rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs leading-5 text-accent">
-          Model output is a proposal requiring review. Every generated node and prerequisite comes
-          from untrusted data — check its provenance before accepting or publishing.
+        {loadError ? (
+          <p role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            {loadError}
+          </p>
+        ) : null}
+        <div className="mt-8">
+          <AuthCard user={null} onAuthenticated={handleAuthenticated} />
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-3xl px-5 pb-24 pt-12 sm:pt-16">
+      <header className="text-center">
+        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-primary">
+          Your learning space
         </p>
-      </div>
+        <h1 className="mt-3 text-balance text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
+          What do you want to learn?
+        </h1>
+        <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
+          Paste a syllabus or upload a PDF. AceFlow turns it into a visual roadmap you can click
+          through, one concept at a time.
+        </p>
+        {user.is_demo ? (
+          <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent/5 px-3 py-1 text-[11px] text-accent">
+            <RotateCcw className="size-3" aria-hidden />
+            Demo session active. Changes stay until you reset the demo.
+          </p>
+        ) : null}
+      </header>
 
       {loadError ? (
-        <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700">
+        <p role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           {loadError}
         </p>
       ) : null}
-      {notice ? (
-        <p className="mt-4 rounded-md border border-primary/25 bg-primary/5 p-3 text-xs text-primary">
-          {notice}
-        </p>
-      ) : null}
-      {!authReady ? (
-        <p className="mt-4 text-xs text-muted-foreground">Checking the existing session…</p>
-      ) : null}
 
-      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)_330px]">
-        <div className="space-y-5">
-          <AuthCard user={user} onAuthenticated={handleAuthenticated} />
-          <SyllabusInput
-            documents={documents}
-            selectedDocumentId={selectedDocumentId}
-            onSelectDocument={setSelectedDocumentId}
-            onIngested={(document) => {
-              setDocuments((current) => [document, ...current]);
-              setSelectedDocumentId(document.id);
-            }}
-            onGenerate={(documentId, title) => void handleGenerate(documentId, title)}
-            job={job}
-            jobFailure={jobFailure}
-            disabled={!user}
-            busy={busy}
-          />
-        </div>
-
-        <div className="min-w-0 space-y-5">
-          <section className="rounded-xl border border-border bg-card/70 p-5" aria-label="Graph list">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary">03 · graphs</p>
-                <h2 className="mt-1 text-lg font-semibold tracking-tight">Generated graphs</h2>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!user || busy}
-                onClick={() => void refreshWorkspace().catch((caught: unknown) => setLoadError(describeError(caught)))}
-              >
-                Refresh list
-              </Button>
-            </div>
-            {graphs.length === 0 ? (
-              <p className="mt-4 rounded-lg border border-dashed border-border bg-muted/50 p-4 text-xs text-muted-foreground">
-                No graphs yet. Ingest a syllabus and generate one.
-              </p>
-            ) : (
-              <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-                {graphs.map((summary) => (
-                  <li key={summary.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedGraphId(summary.id);
-                        setGraph(null);
-                        setSelectedNodeId(null);
-                        setSelectedEdgeId(null);
-                      }}
-                      className={`w-full rounded-lg border p-3 text-left transition-colors ${
-                        summary.id === selectedGraphId
-                          ? "border-primary/50 bg-primary/10"
-                          : "border-border bg-muted/50 hover:border-primary/25"
-                      }`}
-                    >
-                      <span className="block truncate text-sm font-medium">{summary.title}</span>
-                      <span className="mt-1 block font-mono text-[10px] uppercase text-muted-foreground">
-                        {summary.status} · v{summary.draft_version_number ?? summary.published_version_number ?? "?"}
-                      </span>
-                      <span className="mt-1 block text-[11px] text-muted-foreground">
-                        {summary.node_count} nodes · {summary.document_filename ?? "no document"}
-                      </span>
-                    </button>
-                    {summary.published_version_number != null ? (
-                      <Link
-                        href={`/graphs/${encodeURIComponent(summary.id)}`}
-                        aria-label={`Explore published graph ${summary.title}`}
-                        className="mt-2 flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-primary transition-colors hover:border-primary/40"
-                      >
-                        Explore published v{summary.published_version_number}
-                        <span aria-hidden>→</span>
-                      </Link>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {graph ? (
-            <>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="text-2xl font-semibold tracking-tight">{graph.title}</h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {graph.document?.filename ?? "No source document"} ·{" "}
-                    {graph.document?.page_count ?? 0} page(s)
-                  </p>
-                </div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                  {graph.version.status} v{graph.version.version_number}
-                </span>
-              </div>
-              <GraphCanvas
-                graph={graph}
-                selectedNodeId={selectedNodeId}
-                selectedEdgeId={selectedEdgeId}
-                onSelectNode={(id) => {
-                  setSelectedNodeId(id);
-                  setSelectedEdgeId(null);
-                }}
-                onSelectEdge={(id) => {
-                  setSelectedEdgeId(id);
-                  setSelectedNodeId(null);
-                }}
-              />
-            </>
-          ) : (
-            <div className="rounded-xl border border-dashed border-border bg-card/40 p-10 text-center text-sm text-muted-foreground">
-              {user ? "Select or generate a graph to see its canvas." : "Sign in to view your graphs."}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-5">
-          {graph ? (
-            <>
-              <Inspector
-                key={`${selectedNodeId ?? "node"}:${selectedEdgeId ?? "edge"}`}
-                graph={graph}
-                selectedNodeId={selectedNodeId}
-                selectedEdgeId={selectedEdgeId}
-                onSelectEdge={(id) => {
-                  setSelectedEdgeId(id);
-                  setSelectedNodeId(null);
-                }}
-                onGraphChanged={() => void handleGraphChange().catch((caught: unknown) => setLoadError(describeError(caught)))}
-                readOnly={readOnly}
-                busy={busy}
-              />
-              <ValidationPanel
-                graph={graph}
-                onGraphChanged={(updated) => void handleGraphChange(updated).catch((caught: unknown) => setLoadError(describeError(caught)))}
-                busy={busy}
-              />
-            </>
-          ) : (
-            <div className="rounded-xl border border-dashed border-border bg-card/40 p-6 text-center text-xs text-muted-foreground">
-              Inspection, validation, and publishing appear when a graph is selected.
-            </div>
-          )}
-        </div>
+      <div className="mt-9">
+        <LearningStarter busy={busy} failure={failure} onGenerate={(input) => void handleGenerate(input)} />
       </div>
-    </div>
+
+      {busy ? (
+        <div
+          aria-live="polite"
+          className="mt-5 flex items-start gap-4 rounded-2xl border border-border bg-card p-5"
+        >
+          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+            <Sparkles className="size-4 animate-pulse" aria-hidden />
+          </span>
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              {stage === "reading" ? "Reading your syllabus…" : "Building your learning map…"}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              {stage === "reading"
+                ? "Extracting the text so AceFlow can find the structure."
+                : "Finding concepts and working out what should come before what. This usually takes a few seconds."}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {maps.length > 0 ? (
+        <section className="mt-12" aria-labelledby="continue-learning">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="continue-learning" className="text-lg font-semibold tracking-tight">
+              Continue learning
+            </h2>
+            <Link href="/graphs" className="text-xs font-medium text-primary hover:underline">
+              All maps
+            </Link>
+          </div>
+          <ul className="mt-4 space-y-2">
+            {maps.slice(0, 5).map((map) => (
+              <li key={map.id}>
+                <Link
+                  href={`/graphs/${encodeURIComponent(map.id)}`}
+                  className="group flex items-center gap-4 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-primary/40"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                    <Compass className="size-4" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {map.title}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {map.node_count} items
+                      {map.document_filename ? ` · ${map.document_filename}` : ""}
+                      {" · "}
+                      {map.published_version_number != null ? "Published" : "Draft"}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </main>
   );
 }

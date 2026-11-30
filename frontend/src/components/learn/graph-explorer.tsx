@@ -2,18 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, Search, X } from "lucide-react";
+import { ArrowLeft, Search, Settings2, X } from "lucide-react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
 import { GraphCanvas } from "@/components/studio/graph-canvas";
+import { buttonVariants } from "@/components/ui/button";
+import { useCompletion } from "@/lib/completion";
 import {
   buildGraphIndex,
+  conceptContext,
   relatedIds,
   searchNodes,
-  type GraphIndex,
 } from "@/lib/graph-navigation";
-import type { GraphOut, NodeOut } from "@/lib/api";
+import type { GraphOut } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { ConceptLearning } from "./concept-learning";
 
 type Props = {
   graph: GraphOut;
@@ -33,219 +35,13 @@ function useCompactLayout() {
   return compact;
 }
 
-function relationButtonClass(active: boolean) {
-  return cn(
-    "w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors",
-    active
-      ? "border-primary/50 bg-primary/10 text-foreground"
-      : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:text-foreground",
-  );
-}
-
-type DetailsProps = {
-  graph: GraphOut;
-  node: NodeOut;
-  index: GraphIndex;
-  prerequisiteIds: ReadonlySet<string>;
-  dependentIds: ReadonlySet<string>;
-  onSelect: (id: string) => void;
-  onClose: () => void;
-  compact?: boolean;
-};
-
-function ConceptDetails({
-  graph,
-  node,
-  index,
-  prerequisiteIds,
-  dependentIds,
-  onSelect,
-  onClose,
-  compact = false,
-}: DetailsProps) {
-  const source = node.source_span;
-  const parent = node.parent_id ? index.byId.get(node.parent_id) ?? null : null;
-  const moduleTitle = index.byId.get(index.moduleIds.get(node.id) ?? "")?.title ?? null;
-  const subtopics = graph.nodes
-    .filter((child) => child.parent_id === node.id)
-    .sort((left, right) => left.order_index - right.order_index || left.title.localeCompare(right.title));
-
-  return (
-    <section
-      aria-label="Concept details"
-      role={compact ? "dialog" : undefined}
-      aria-modal={compact ? true : undefined}
-      className={cn("space-y-4", compact ? "p-1 pb-4" : "p-5")}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-primary">
-            {node.kind}
-          </span>
-          <h2 className="mt-2 text-lg font-semibold leading-6 tracking-tight">{node.title}</h2>
-        </div>
-        <button
-          type="button"
-          aria-label="Close details"
-          onClick={onClose}
-          className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-        >
-          <X className="size-3.5" aria-hidden />
-        </button>
-      </div>
-
-      <p className="text-xs leading-5 text-muted-foreground">{node.description}</p>
-
-      <dl className="space-y-1 text-[11px]">
-        {parent ? (
-          <div className="flex gap-2">
-            <dt className="shrink-0 text-muted-foreground">Parent topic</dt>
-            <dd>
-              <button
-                type="button"
-                onClick={() => onSelect(parent.id)}
-                className="text-left text-foreground underline decoration-border underline-offset-2 hover:decoration-primary"
-              >
-                {parent.title}
-              </button>
-            </dd>
-          </div>
-        ) : null}
-        {moduleTitle && moduleTitle !== parent?.title ? (
-          <div className="flex gap-2">
-            <dt className="shrink-0 text-muted-foreground">Module</dt>
-            <dd className="text-foreground">{moduleTitle}</dd>
-          </div>
-        ) : null}
-      </dl>
-
-      <div>
-        <h3 className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          Subtopics
-        </h3>
-        <div className="mt-2 space-y-1">
-          {subtopics.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground">No direct subtopics.</p>
-          ) : (
-            subtopics.map((child) => (
-              <button
-                key={child.id}
-                type="button"
-                onClick={() => onSelect(child.id)}
-                className={relationButtonClass(child.id === node.id)}
-                aria-label={`Focus subtopic ${child.title}`}
-              >
-                {child.title}
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-
-      <div>
-        <h3 className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          Prerequisites
-        </h3>
-        <div className="mt-2 space-y-1">
-          {prerequisiteIds.size === 0 ? (
-            <p className="text-[11px] text-muted-foreground">No direct prerequisites.</p>
-          ) : (
-            [...prerequisiteIds].map((id) => {
-              const related = index.byId.get(id);
-              if (!related) return null;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSelect(id)}
-                  className={relationButtonClass(id === node.id)}
-                  aria-label={`Focus prerequisite ${related.title}`}
-                >
-                  {related.title}
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      <div>
-        <h3 className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          Concepts that depend on this
-        </h3>
-        <div className="mt-2 space-y-1">
-          {dependentIds.size === 0 ? (
-            <p className="text-[11px] text-muted-foreground">Nothing depends on this yet.</p>
-          ) : (
-            [...dependentIds].map((id) => {
-              const related = index.byId.get(id);
-              if (!related) return null;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSelect(id)}
-                  className={relationButtonClass(id === node.id)}
-                  aria-label={`Focus dependent concept ${related.title}`}
-                >
-                  {related.title}
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      <div className="rounded-lg border border-border bg-muted/40 p-3">
-        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          Syllabus provenance
-        </p>
-        <p className="mt-1 text-[11px] leading-5">
-          {source ? (
-            <>
-              {graph.document?.filename ?? "Syllabus"} · page {source.page_number}
-              <span className="mt-1 block text-muted-foreground">“{source.quote}”</span>
-            </>
-          ) : (
-            <span className="text-muted-foreground">No source quote recorded.</span>
-          )}
-        </p>
-      </div>
-
-      <Link
-        href={`/learn/${encodeURIComponent(graph.id)}/${encodeURIComponent(node.id)}`}
-        className={buttonVariants({ className: "w-full" })}
-      >
-        Open learning page <ArrowUpRight className="size-3.5" />
-      </Link>
-    </section>
-  );
-}
-
 export function GraphExplorer({ graph, initialConceptId, initialModuleId }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialConceptId);
   const [moduleId, setModuleId] = useState<string | null>(initialModuleId);
   const [query, setQuery] = useState("");
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(() => new Set());
   const compact = useCompactLayout();
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (selectedId) url.searchParams.set("concept", selectedId);
-    else url.searchParams.delete("concept");
-    if (moduleId) url.searchParams.set("module", moduleId);
-    else url.searchParams.delete("module");
-    window.history.replaceState(null, "", url);
-  }, [selectedId, moduleId]);
-
-  useEffect(() => {
-    if (!selectedId) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedId(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedId]);
+  const { completedIds, toggle } = useCompletion(graph.id);
 
   const index = useMemo(() => buildGraphIndex(graph), [graph]);
   const modules = useMemo(
@@ -255,14 +51,14 @@ export function GraphExplorer({ graph, initialConceptId, initialModuleId }: Prop
         .sort((left, right) => left.order_index - right.order_index),
     [graph.nodes],
   );
-  const groupIds = useMemo(
-    () => graph.nodes.filter((node) => node.kind !== "concept").map((node) => node.id),
+  const conceptCount = useMemo(
+    () => graph.nodes.filter((node) => node.kind === "concept").length,
     [graph.nodes],
   );
-  const allGroupsCollapsed = groupIds.length > 0 && groupIds.every((id) => collapsedGroupIds.has(id));
   const matches = useMemo(() => searchNodes(graph, query, moduleId), [graph, query, moduleId]);
-  const results = useMemo(() => matches.slice(0, 12), [matches]);
+  const results = useMemo(() => matches.slice(0, 8), [matches]);
   const selected = selectedId ? index.byId.get(selectedId) ?? null : null;
+  const context = useMemo(() => conceptContext(graph, selectedId), [graph, selectedId]);
   const { prerequisiteIds, dependentIds, relatedIds: highlighted } = useMemo(
     () => relatedIds(graph, selectedId),
     [graph, selectedId],
@@ -296,179 +92,179 @@ export function GraphExplorer({ graph, initialConceptId, initialModuleId }: Prop
     });
   }, []);
 
-  function selectConcept(id: string | null) {
-    setSelectedId(id);
-    if (id && moduleId && index.moduleIds.get(id) !== moduleId) setModuleId(null);
-    if (!id || collapsedGroupIds.size === 0) return;
-    setCollapsedGroupIds((current) => {
-      const next = new Set(current);
-      const seen = new Set<string>([id]);
-      let cursor = index.byId.get(id)?.parent_id ?? null;
-      while (cursor && !seen.has(cursor)) {
-        next.delete(cursor);
-        seen.add(cursor);
-        cursor = index.byId.get(cursor)?.parent_id ?? null;
-      }
-      return next;
-    });
-  }
+  const selectConcept = useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      if (id && moduleId && index.moduleIds.get(id) !== moduleId) setModuleId(null);
+      if (!id || collapsedGroupIds.size === 0) return;
+      setCollapsedGroupIds((current) => {
+        const next = new Set(current);
+        const seen = new Set<string>([id]);
+        let cursor = index.byId.get(id)?.parent_id ?? null;
+        while (cursor && !seen.has(cursor)) {
+          next.delete(cursor);
+          seen.add(cursor);
+          cursor = index.byId.get(cursor)?.parent_id ?? null;
+        }
+        return next;
+      });
+    },
+    [collapsedGroupIds.size, index, moduleId],
+  );
 
-  function clearWorkspace() {
-    setSelectedId(null);
-    setModuleId(null);
-    setQuery("");
-  }
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (selectedId) url.searchParams.set("concept", selectedId);
+    else url.searchParams.delete("concept");
+    if (moduleId) url.searchParams.set("module", moduleId);
+    else url.searchParams.delete("module");
+    window.history.replaceState(null, "", url);
+  }, [selectedId, moduleId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedId]);
+
+  const isDraft = graph.version.status === "draft";
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-border bg-card/70 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary">
-              Phase 2 · learning workspace
-            </p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{graph.title}</h1>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Explore the published syllabus structure. Select a concept to see its parent topic,
-              subtopics, prerequisites, and dependents.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-primary/25 bg-primary/5 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
-              published v{graph.version.version_number}
-            </span>
-            <Link href="/graphs" className={buttonVariants({ variant: "outline", size: "sm" })}>
-              <ArrowLeft className="size-3.5" /> All graphs
-            </Link>
-          </div>
-        </div>
-        <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          {graph.document?.filename ?? "No source document"}
-          {graph.document ? ` · ${graph.document.page_count} page(s)` : ""} · {graph.nodes.length}{" "}
-          concepts
-        </p>
-      </section>
+    <div className="flex min-h-[calc(100dvh-4.25rem)] flex-col">
+      <header className="border-b border-border bg-card/85">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+          <Link
+            href="/graphs"
+            aria-label="Back to my maps"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-border bg-white text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Link>
 
-      <div
-        className={cn(
-          "grid items-start gap-5",
-          selected && !compact
-            ? "xl:grid-cols-[280px_minmax(0,1fr)_320px]"
-            : "xl:grid-cols-[280px_minmax(0,1fr)]",
-        )}
-      >
-        <aside className="space-y-4 rounded-xl border border-border bg-card/60 p-4" aria-label="Concept finder">
-          <div>
-            <label
-              htmlFor="concept-search"
-              className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground"
-            >
-              Search concepts
-            </label>
-            <div className="relative mt-2">
-              <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-lg font-semibold tracking-tight sm:text-xl">
+                {graph.title}
+              </h1>
+              {isDraft ? (
+                <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-accent">
+                  Draft
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+              {conceptCount} concepts
+              {graph.document ? ` · ${graph.document.filename}` : ""}
+            </p>
+          </div>
+
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {modules.length > 1 ? (
+              <label className="sr-only" htmlFor="unit-filter">
+                Filter by unit
+              </label>
+            ) : null}
+            {modules.length > 1 ? (
+              <select
+                id="unit-filter"
+                aria-label="Filter by unit"
+                value={moduleId ?? ""}
+                onChange={(event) => {
+                  const next = event.target.value || null;
+                  setModuleId(next);
+                  if (selectedId && next && index.moduleIds.get(selectedId) !== next) {
+                    setSelectedId(null);
+                  }
+                }}
+                className="rounded-full border border-border bg-white px-3 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="">All units</option>
+                {modules.map((module) => (
+                  <option key={module.id} value={module.id}>
+                    {module.title}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+
+            <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+              <Search
+                aria-hidden
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
               <input
-                id="concept-search"
                 aria-label="Search concepts"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Find a concept by name"
-                className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                placeholder="Find a concept"
+                className="w-full rounded-full border border-border bg-white py-2 pl-9 pr-8 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
               />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="module-filter"
-              className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground"
-            >
-              Module
-            </label>
-            <select
-              id="module-filter"
-              aria-label="Filter by module"
-              value={moduleId ?? ""}
-              onChange={(event) => {
-                const next = event.target.value || null;
-                setModuleId(next);
-                if (selectedId && next && index.moduleIds.get(selectedId) !== next) {
-                  setSelectedId(null);
-                }
-              }}
-              className="mt-2 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-            >
-              <option value="">All modules</option>
-              {modules.map((module) => (
-                <option key={module.id} value={module.id}>
-                  {module.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {groupIds.length > 0 ? (
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold">Topic groups</h2>
+              {query ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    setCollapsedGroupIds(allGroupsCollapsed ? new Set() : new Set(groupIds))
-                  }
-                  className="font-mono text-[10px] uppercase tracking-[0.1em] text-primary hover:underline"
+                  aria-label="Clear search"
+                  onClick={() => setQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
                 >
-                  {allGroupsCollapsed ? "Expand all" : "Collapse all"}
+                  <X className="size-3.5" aria-hidden />
                 </button>
-              </div>
-              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                Use the header controls in the map to expand one group at a time.
-              </p>
-            </div>
-          ) : null}
-
-          {(query || moduleId || selectedId) ? (
-            <Button variant="ghost" size="sm" onClick={clearWorkspace} className="w-full">
-              <X className="size-3.5" /> Clear search and focus
-            </Button>
-          ) : null}
-
-          <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-xs font-semibold">Concept index</h2>
-              <span className="font-mono text-[10px] text-muted-foreground">{matches.length}</span>
-            </div>
-            <ul aria-label="Search results" className="mt-2 max-h-80 space-y-1 overflow-y-auto pr-1">
-              {results.map((node) => (
-                <li key={node.id}>
-                  <button
-                    type="button"
-                    onClick={() => selectConcept(node.id)}
-                    aria-label={`Locate ${node.title}`}
-                    className={cn(
-                      "w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors",
-                      node.id === selectedId
-                        ? "border-primary/50 bg-primary/10"
-                        : "border-transparent hover:border-border hover:bg-muted/40",
-                    )}
-                  >
-                    <span className="block truncate font-medium">{node.title}</span>
-                    <span className="mt-0.5 block font-mono text-[9px] uppercase text-muted-foreground">
-                      {node.kind}
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {results.length === 0 ? (
-                <li className="rounded-md border border-dashed border-border p-3 text-xs text-muted-foreground">
-                  No concepts match this search.
-                </li>
               ) : null}
-            </ul>
-          </div>
-        </aside>
+              {query.trim() ? (
+                <div className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-[0_18px_50px_rgba(20,32,27,0.14)]">
+                  <ul aria-label="Search results" className="max-h-72 overflow-y-auto p-1.5">
+                    {results.map((node) => (
+                      <li key={node.id}>
+                        <button
+                          type="button"
+                          aria-label={`Locate ${node.title}`}
+                          onClick={() => {
+                            selectConcept(node.id);
+                            setQuery("");
+                          }}
+                          className="w-full rounded-lg px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                        >
+                          <span className="block truncate font-medium">{node.title}</span>
+                          <span className="mt-0.5 block text-[11px] capitalize text-muted-foreground">
+                            {node.kind}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                    {results.length === 0 ? (
+                      <li className="px-3 py-4 text-center text-xs text-muted-foreground">
+                        No concepts match “{query}”.
+                      </li>
+                    ) : null}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
 
-        <div className="min-w-0">
+            {isDraft ? (
+              <Link
+                href={`/studio/review/${encodeURIComponent(graph.id)}`}
+                className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}
+              >
+                <Settings2 className="size-3.5" aria-hidden />
+                Review
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      <div
+        className={cn(
+          "grid min-h-0 flex-1",
+          selected && context && !compact
+            ? "lg:grid-cols-[minmax(0,1fr)_400px]"
+            : "grid-cols-1",
+        )}
+      >
+        <div className="relative min-h-[560px] lg:min-h-0">
           <GraphCanvas
             graph={graph}
             selectedNodeId={selectedId}
@@ -480,43 +276,58 @@ export function GraphExplorer({ graph, initialConceptId, initialModuleId }: Prop
             visibleNodeIds={visibleNodeIds}
             collapsedGroupIds={collapsedGroupIds}
             onToggleGroup={toggleGroup}
+            completedIds={completedIds}
+            onToggleComplete={toggle}
             onPaneClick={() => setSelectedId(null)}
           />
+
+          <div className="pointer-events-none absolute bottom-4 left-4 hidden items-center gap-4 rounded-full border border-border bg-white/90 px-3.5 py-2 text-[11px] text-muted-foreground shadow-sm backdrop-blur sm:flex">
+            <span className="flex items-center gap-1.5">
+              <span className="h-px w-4 bg-[#c7d4cb]" /> contains
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-px w-4 border-t border-dashed border-primary" /> comes before
+            </span>
+          </div>
+
+          {!selected ? (
+            <p className="pointer-events-none absolute bottom-4 left-1/2 hidden -translate-x-1/2 rounded-full border border-border bg-white/90 px-3.5 py-2 text-[11px] text-muted-foreground shadow-sm backdrop-blur sm:block">
+              Select any box to start learning
+            </p>
+          ) : null}
         </div>
 
-        {selected && !compact ? (
-          <aside className="rounded-xl border border-border bg-card/60" aria-label="Concept inspector">
-            <ConceptDetails
-              graph={graph}
-              node={selected}
-              index={index}
-              prerequisiteIds={prerequisiteIds}
-              dependentIds={dependentIds}
-              onSelect={selectConcept}
-              onClose={() => setSelectedId(null)}
-            />
-          </aside>
+        {selected && context && !compact ? (
+          <ConceptLearning
+            graph={graph}
+            context={context}
+            completedIds={completedIds}
+            onToggleComplete={toggle}
+            onSelect={selectConcept}
+            onClose={() => setSelectedId(null)}
+          />
         ) : null}
       </div>
 
-      {compact && selected ? (
+      {compact && selected && context ? (
         <div
-          className="fixed inset-0 z-50 flex items-end bg-foreground/20"
+          className="fixed inset-0 z-50 flex items-end bg-foreground/20 backdrop-blur-[1px]"
           onClick={() => setSelectedId(null)}
         >
           <div
-            className="max-h-[82vh] w-full overflow-y-auto rounded-t-2xl border-t border-border bg-background shadow-lg"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Concept learning"
+            className="max-h-[88dvh] w-full overflow-y-auto rounded-t-3xl bg-card shadow-[0_-20px_60px_rgba(20,32,27,0.18)]"
             onClick={(event) => event.stopPropagation()}
           >
-            <ConceptDetails
+            <ConceptLearning
               graph={graph}
-              node={selected}
-              index={index}
-              prerequisiteIds={prerequisiteIds}
-              dependentIds={dependentIds}
+              context={context}
+              completedIds={completedIds}
+              onToggleComplete={toggle}
               onSelect={selectConcept}
               onClose={() => setSelectedId(null)}
-              compact
             />
           </div>
         </div>

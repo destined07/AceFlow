@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { GraphWorkspace } from "@/components/learn/graph-workspace";
 
 export const metadata: Metadata = {
-  title: "Explore graph",
-  description: "Explore a published AceFlow concept graph.",
+  title: "Learning map",
+  description: "Explore an AceFlow learning map and open its concepts.",
 };
 
 type Props = {

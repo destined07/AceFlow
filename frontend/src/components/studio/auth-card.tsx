@@ -52,16 +52,22 @@ export function AuthCard({ user, onAuthenticated }: Props) {
   }
 
   return (
-    <section id="account" className="scroll-mt-24 rounded-xl border border-border bg-card p-5" aria-label="Account">
+    <section
+      id="account"
+      className="scroll-mt-24 rounded-2xl border border-border bg-card p-5 shadow-[0_12px_40px_rgba(20,32,27,0.05)] sm:p-6"
+      aria-label="Account"
+    >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary">01 · account</p>
-          <h2 className="mt-1 text-lg font-semibold tracking-tight">
-            {user ? "Your workspace" : "Sign in to continue"}
+          <h2 className="text-lg font-semibold tracking-tight">
+            {user ? "You are signed in" : "Save your learning maps"}
           </h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {user ? "Manage your session from the account menu." : "Sign in or create an account to continue."}
+          </p>
         </div>
-        <span className="rounded-full border border-border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-          httpOnly cookie
+        <span className="rounded-full border border-border px-2 py-1 text-[10px] text-muted-foreground">
+          Private
         </span>
       </div>
 
@@ -138,7 +144,7 @@ export function AuthCard({ user, onAuthenticated }: Props) {
       )}
 
       {error ? (
-        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
+        <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
           {error}
         </p>
       ) : null}

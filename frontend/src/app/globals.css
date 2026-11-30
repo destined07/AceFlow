@@ -1,19 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f9f8;
-  --foreground: #18221e;
+  --background: #f8f7f3;
+  --foreground: #14201b;
   --card: #ffffff;
-  --card-foreground: #18221e;
-  --muted: #eef2f0;
-  --muted-foreground: #62736c;
-  --border: #dbe4df;
-  --primary: #1f7a5c;
+  --card-foreground: #14201b;
+  --muted: #eef2ee;
+  --muted-foreground: #5c6c64;
+  --border: #dde5df;
+  --primary: #0f7a5a;
   --primary-foreground: #ffffff;
-  --accent: #a8641c;
+  --accent: #a16207;
   --accent-foreground: #ffffff;
-  --ring: #2f8f6c;
-  --radius: 0.75rem;
+  --ring: #0f7a5a;
+  --radius: 0.9rem;
 }
 
 @theme inline {
@@ -45,7 +45,10 @@ html {
 
 body {
   min-height: 100vh;
-  background: var(--color-background);
+  background:
+    radial-gradient(circle at 8% -12%, rgba(15, 122, 90, 0.07), transparent 34rem),
+    radial-gradient(circle at 94% 4%, rgba(161, 98, 7, 0.05), transparent 30rem),
+    var(--color-background);
   color: var(--color-foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -54,6 +57,13 @@ body {
 ::selection {
   background: var(--color-primary);
   color: var(--color-primary-foreground);
+}
+
+.react-flow__controls {
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 6px 24px rgba(20, 32, 27, 0.08);
+  overflow: hidden;
 }
 
 .react-flow__controls-button {
@@ -67,12 +77,11 @@ body {
   background: var(--color-muted);
 }
 
-.react-flow__minimap {
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  background: var(--color-card);
-}
-
 .react-flow__edge-textbg {
   fill: var(--color-card);
+}
+
+.react-flow__attribution {
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--color-muted-foreground);
 }

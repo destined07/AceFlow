@@ -132,6 +132,20 @@ describe("graph navigation helpers", () => {
     );
   });
 
+  it("exposes local completion state on laid-out nodes", () => {
+    const onToggleComplete = () => undefined;
+    const { nodes } = layoutGraph(fixture(), {
+      completedIds: new Set(["linear"]),
+      onToggleComplete,
+    });
+    const completed = nodes.find((item) => item.id === "linear");
+    const pending = nodes.find((item) => item.id === "quadratic");
+
+    expect(completed?.data.completed).toBe(true);
+    expect(completed?.data.onToggleComplete).toBe(onToggleComplete);
+    expect(pending?.data.completed).toBe(false);
+  });
+
   it("places hierarchy and prerequisite sources above their targets", () => {
     const { nodes, edges } = layoutGraph(fixture());
     const positions = new Map(nodes.map((item) => [item.id, item.position.y]));

@@ -1,6 +1,6 @@
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 
-import type { ConceptKind, GraphOut, NodeOut } from "./api";
+import type { ConceptKind, EdgeOut, GraphOut, NodeOut, SourceSpan } from "./api";
 
 export type ConceptData = {
   title: string;
@@ -14,12 +14,14 @@ export type ConceptData = {
   dependentCount: number;
   role: "selected" | "prerequisite" | "dependent" | "dimmed" | "default";
   explore: boolean;
+  completed: boolean;
   group?: {
     collapsed: boolean;
     childCount: number;
     hiddenCount: number;
   };
   onToggleGroup?: (id: string) => void;
+  onToggleComplete?: (id: string) => void;
   layoutWidth?: number;
   layoutHeight?: number;
 };
@@ -54,21 +56,41 @@ export type LayoutOptions = {
   visibleNodeIds?: ReadonlySet<string>;
   collapsedGroupIds?: ReadonlySet<string>;
   onToggleGroup?: (id: string) => void;
+  completedIds?: ReadonlySet<string>;
+  onToggleComplete?: (id: string) => void;
   explore?: boolean;
 };
 
-const SLOT_WIDTH = 280;
-const ROW_HEIGHT = 158;
-const NODE_WIDTH = 224;
-const NODE_HEIGHT = 78;
-const GROUP_HEADER_HEIGHT = 64;
-const GROUP_INSET = 12;
+export type ConceptRelation = {
+  edge: EdgeOut;
+  node: NodeOut;
+};
+
+export type ConceptContext = {
+  node: NodeOut;
+  parent: NodeOut | null;
+  moduleNode: NodeOut | null;
+  moduleTitle: string;
+  breadcrumb: NodeOut[];
+  subtopics: NodeOut[];
+  prerequisites: ConceptRelation[];
+  dependents: ConceptRelation[];
+  previous: NodeOut | null;
+  next: NodeOut | null;
+  position: number;
+  total: number;
+  source: SourceSpan | null;
+};
+
+const SLOT_WIDTH = 316;
+const ROW_HEIGHT = 150;
+const NODE_WIDTH = 260;
+const NODE_HEIGHT = 76;
 
 export const GRAPH_COLORS = {
-  hierarchy: "#2f8f6c",
-  proposed: "#a8641c",
-  accepted: "#1f7a5c",
-  labelBackground: "#ffffff",
+  hierarchy: "#cbd8d0",
+  proposed: "#b7791f",
+  accepted: "#0f7a5a",
 } as const;
 
 function compareNodes(left: NodeOut, right: NodeOut): number {
@@ -188,6 +210,71 @@ export function relatedIds(graph: GraphOut, selectedId: string | null) {
   };
 }
 
+/**
+ * Derives the context a learner needs from an already-loaded graph. This works
+ * for both drafts and published versions without adding a new API surface.
+ */
+export function conceptContext(graph: GraphOut, conceptId: string | null): ConceptContext | null {
+  if (!conceptId) return null;
+  const index = buildGraphIndex(graph);
+  const node = index.byId.get(conceptId);
+  if (!node) return null;
+
+  const moduleId = index.moduleIds.get(node.id) ?? null;
+  const moduleNode = moduleId ? index.byId.get(moduleId) ?? null : null;
+  const moduleTitle = moduleNode?.title ?? "";
+
+  const breadcrumb: NodeOut[] = [];
+  const seen = new Set<string>([node.id]);
+  let cursor = node.parent_id ? index.byId.get(node.parent_id) ?? null : null;
+  while (cursor && !seen.has(cursor.id)) {
+    breadcrumb.unshift(cursor);
+    seen.add(cursor.id);
+    cursor = cursor.parent_id ? index.byId.get(cursor.parent_id) ?? null : null;
+  }
+
+  const subtopics = graph.nodes
+    .filter((child) => child.parent_id === node.id)
+    .sort(compareNodes);
+
+  const prerequisites: ConceptRelation[] = [];
+  const dependents: ConceptRelation[] = [];
+  for (const edge of graph.edges) {
+    if (edge.status === "rejected") continue;
+    if (edge.dependent_node_id === node.id) {
+      const related = index.byId.get(edge.prerequisite_node_id);
+      if (related) prerequisites.push({ edge, node: related });
+    }
+    if (edge.prerequisite_node_id === node.id) {
+      const related = index.byId.get(edge.dependent_node_id);
+      if (related) dependents.push({ edge, node: related });
+    }
+  }
+
+  const journey = index.orderedNodes.filter(
+    (candidate) => !moduleId || index.moduleIds.get(candidate.id) === moduleId,
+  );
+  const position = journey.findIndex((candidate) => candidate.id === node.id);
+  const previous = position > 0 ? journey[position - 1] : null;
+  const next = position >= 0 && position + 1 < journey.length ? journey[position + 1] : null;
+
+  return {
+    node,
+    parent: node.parent_id ? index.byId.get(node.parent_id) ?? null : null,
+    moduleNode,
+    moduleTitle,
+    breadcrumb,
+    subtopics,
+    prerequisites,
+    dependents,
+    previous,
+    next,
+    position: position >= 0 ? position + 1 : 0,
+    total: journey.length,
+    source: node.source_span,
+  };
+}
+
 /** Longest-path ranks over hierarchy and prerequisite edges, top to bottom. */
 export function rankNodes(graph: GraphOut): Map<string, number> {
   const index = buildGraphIndex(graph);
@@ -232,8 +319,6 @@ export function rankNodes(graph: GraphOut): Map<string, number> {
   return ranks;
 }
 
-type Span = { start: number; end: number };
-
 export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
   const index = buildGraphIndex(graph);
   const ranks = rankNodes(graph);
@@ -251,55 +336,63 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
   const layoutNodes = graph.nodes.filter((node) => !hidden.has(node.id) && allowedByFilter(node.id));
   const layoutIds = new Set(layoutNodes.map((node) => node.id));
 
-  const children = new Map<string, NodeOut[]>();
+  function rowSort(left: NodeOut, right: NodeOut): number {
+    const leftModule = index.byId.get(index.moduleIds.get(left.id) ?? "");
+    const rightModule = index.byId.get(index.moduleIds.get(right.id) ?? "");
+    const leftParent = left.parent_id ? index.byId.get(left.parent_id) : undefined;
+    const rightParent = right.parent_id ? index.byId.get(right.parent_id) : undefined;
+    return (
+      (leftModule?.order_index ?? 0) - (rightModule?.order_index ?? 0) ||
+      (leftParent?.order_index ?? -1) - (rightParent?.order_index ?? -1) ||
+      (leftParent?.title ?? "").localeCompare(rightParent?.title ?? "") ||
+      compareNodes(left, right)
+    );
+  }
+
+  const maxRank = Math.max(0, ...[...ranks.values()]);
+  const rankBuckets: NodeOut[][] = Array.from({ length: maxRank + 1 }, () => []);
   for (const node of layoutNodes) {
-    if (node.parent_id && layoutIds.has(node.parent_id)) {
-      children.set(node.parent_id, [...(children.get(node.parent_id) ?? []), node]);
-    }
+    rankBuckets[ranks.get(node.id) ?? 0].push(node);
   }
-  for (const list of children.values()) list.sort(compareNodes);
+  for (const bucket of rankBuckets) bucket.sort(rowSort);
 
-  const childIds = new Set([...children.values()].flat().map((node) => node.id));
-  const roots = layoutNodes
-    .filter((node) => !childIds.has(node.id))
-    .sort(compareNodes);
-
-  const spans = new Map<string, Span>();
-  let nextSlot = 0;
-  function place(node: NodeOut): Span {
-    const existing = spans.get(node.id);
-    if (existing) return existing;
-    const descendants = children.get(node.id) ?? [];
-    const span: Span =
-      descendants.length === 0
-        ? { start: nextSlot++, end: nextSlot }
-        : (() => {
-            const childSpans = descendants.map((child) => place(child));
-            return {
-              start: Math.min(...childSpans.map((item) => item.start)),
-              end: Math.max(...childSpans.map((item) => item.end)),
-            };
-          })();
-    spans.set(node.id, span);
-    return span;
-  }
-  for (const root of roots) place(root);
-  for (const node of layoutNodes) place(node);
-
-  const maxRankBelowCache = new Map<string, number>();
-  function maxRankBelow(id: string, seen: Set<string>): number {
-    const cached = maxRankBelowCache.get(id);
-    if (cached != null) return cached;
-    let value = ranks.get(id) ?? 0;
-    if (!seen.has(id)) {
-      const nextSeen = new Set(seen).add(id);
-      for (const child of children.get(id) ?? []) {
-        value = Math.max(value, maxRankBelow(child.id, nextSeen));
+  // One barycenter pass keeps each node near whatever it depends on. Every rank
+  // is a fixed-width grid row, so visible cards cannot overlap, and edges always
+  // travel from an earlier row to a later one.
+  const xById = new Map<string, number>();
+  for (let rank = 0; rank < rankBuckets.length; rank += 1) {
+    const bucket = rankBuckets[rank];
+    if (bucket.length === 0) continue;
+    const centerOffset = (bucket.length - 1) / 2;
+    const decorated = bucket.map((node, indexInRow) => {
+      const neighbors: number[] = [];
+      if (node.parent_id) {
+        const parentX = xById.get(node.parent_id);
+        if (parentX != null) neighbors.push(parentX);
       }
-    }
-    maxRankBelowCache.set(id, value);
-    return value;
+      for (const edge of graph.edges) {
+        if (edge.status === "rejected" || edge.dependent_node_id !== node.id) continue;
+        const sourceX = xById.get(edge.prerequisite_node_id);
+        if (sourceX != null) neighbors.push(sourceX);
+      }
+      return {
+        node,
+        center:
+          neighbors.length > 0
+            ? neighbors.reduce((sum, value) => sum + value, 0) / neighbors.length
+            : indexInRow - centerOffset,
+      };
+    });
+    decorated.sort((left, right) => left.center - right.center || rowSort(left.node, right.node));
+    decorated.forEach(({ node }, indexInRow) => {
+      xById.set(node.id, indexInRow - centerOffset);
+    });
   }
+
+  const selected = options.selectedNodeId ?? null;
+  const prerequisites = options.prerequisiteIds ?? new Set<string>();
+  const dependents = options.dependentIds ?? new Set<string>();
+  const dimmed = options.dimmedNodeIds ?? new Set<string>();
 
   function descendantCount(id: string): number {
     let count = 0;
@@ -317,26 +410,10 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
     return count;
   }
 
-  const selected = options.selectedNodeId ?? null;
-  const prerequisites = options.prerequisiteIds ?? new Set<string>();
-  const dependents = options.dependentIds ?? new Set<string>();
-  const dimmed = options.dimmedNodeIds ?? new Set<string>();
-
   const nodeRecords = layoutNodes.map((node) => {
     const rank = ranks.get(node.id) ?? 0;
-    const span = spans.get(node.id) ?? { start: 0, end: nextSlot };
     const grouped = isGroup(node);
-    const width = grouped
-      ? Math.max(NODE_WIDTH, (span.end - span.start) * SLOT_WIDTH - GROUP_INSET * 2)
-      : NODE_WIDTH;
-    const height = grouped
-      ? collapsed.has(node.id)
-        ? GROUP_HEADER_HEIGHT
-        : Math.max(GROUP_HEADER_HEIGHT, (maxRankBelow(node.id, new Set()) - rank + 1) * ROW_HEIGHT - 48)
-      : NODE_HEIGHT;
-    const x = grouped
-      ? span.start * SLOT_WIDTH + GROUP_INSET
-      : span.start * SLOT_WIDTH + (SLOT_WIDTH - NODE_WIDTH) / 2;
+    const directChildren = graph.nodes.filter((child) => child.parent_id === node.id).length;
     const moduleId = index.moduleIds.get(node.id);
     const moduleTitle = moduleId ? index.byId.get(moduleId)?.title ?? "" : "";
     const role: ConceptData["role"] =
@@ -353,9 +430,12 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
     return {
       id: node.id,
       type: "concept" as const,
-      position: { x, y: 32 + rank * ROW_HEIGHT },
-      style: { width, height },
-      zIndex: grouped ? 1 : 4,
+      position: {
+        x: (xById.get(node.id) ?? 0) * SLOT_WIDTH,
+        y: rank * ROW_HEIGHT,
+      },
+      style: { width: NODE_WIDTH, height: NODE_HEIGHT },
+      zIndex: node.id === selected ? 6 : 4,
       data: {
         title: node.title,
         kind: node.kind,
@@ -368,16 +448,18 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
         dependentCount: index.dependentCounts.get(node.id) ?? 0,
         role,
         explore: options.explore ?? false,
+        completed: options.completedIds?.has(node.id) ?? false,
         group: grouped
           ? {
               collapsed: collapsed.has(node.id),
-              childCount: (children.get(node.id) ?? []).length,
+              childCount: directChildren,
               hiddenCount: collapsed.has(node.id) ? descendantCount(node.id) : 0,
             }
           : undefined,
         onToggleGroup: options.onToggleGroup,
-        layoutWidth: width,
-        layoutHeight: height,
+        onToggleComplete: options.onToggleComplete,
+        layoutWidth: NODE_WIDTH,
+        layoutHeight: NODE_HEIGHT,
       },
       selected: node.id === selected,
       draggable: false,
@@ -438,13 +520,10 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
         muted,
         emphasized: edgeEmphasized(source, target),
       },
-      label: options.explore ? "contains" : undefined,
-      labelStyle: { fill: GRAPH_COLORS.hierarchy, fontSize: 9, fontFamily: "monospace" },
-      labelBgStyle: { fill: GRAPH_COLORS.labelBackground, fillOpacity: 0.9 },
       style: {
         stroke: GRAPH_COLORS.hierarchy,
-        strokeWidth: 1.4,
-        opacity: muted ? 0.18 : 0.9,
+        strokeWidth: 1.5,
+        opacity: muted ? 0.16 : 0.95,
       },
       markerEnd: { type: MarkerType.ArrowClosed, color: GRAPH_COLORS.hierarchy },
     });
@@ -456,7 +535,8 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
     const target = endpoint(edge.dependent_node_id);
     if (!source || !target || source === target) continue;
     const proposed = edge.status === "proposed";
-    const color = proposed ? GRAPH_COLORS.proposed : GRAPH_COLORS.accepted;
+    const color =
+      options.explore || !proposed ? GRAPH_COLORS.accepted : GRAPH_COLORS.proposed;
     const muted =
       edgeMuted(source, target) ||
       edgeMuted(edge.prerequisite_node_id, edge.dependent_node_id);
@@ -475,14 +555,11 @@ export function layoutGraph(graph: GraphOut, options: LayoutOptions = {}) {
         muted,
         emphasized: edgeEmphasized(source, target),
       },
-      label: options.explore ? "requires" : proposed ? "proposed" : "accepted",
-      labelStyle: { fill: color, fontSize: 9, fontFamily: "monospace" },
-      labelBgStyle: { fill: GRAPH_COLORS.labelBackground, fillOpacity: 0.9 },
       style: {
         stroke: color,
-        strokeWidth: edgeEmphasized(source, target) ? 2.6 : 1.6,
-        strokeDasharray: "6 4",
-        opacity: muted ? 0.18 : 0.95,
+        strokeWidth: edgeEmphasized(source, target) ? 2.6 : 1.7,
+        strokeDasharray: "6 5",
+        opacity: muted ? 0.16 : 0.95,
       },
       markerEnd: { type: MarkerType.ArrowClosed, color },
     });

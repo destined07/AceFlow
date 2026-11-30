@@ -89,7 +89,7 @@ export function ValidationPanel({ graph, onGraphChanged, busy }: Props) {
             "rounded-full border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.14em]",
             graph.validation.valid
               ? "border-primary/30 bg-primary/10 text-primary"
-              : "border-red-500/40 bg-red-500/10 text-red-700",
+              : "border-red-200 bg-red-50 text-red-700",
           )}
         >
           {graph.validation.valid ? "valid shape" : `${graph.validation.issues.length} issues`}
@@ -141,7 +141,7 @@ export function ValidationPanel({ graph, onGraphChanged, busy }: Props) {
             {graph.validation.issues.map((issue, index) => (
               <li
                 key={`${issue.code}-${issue.path}-${index}`}
-                className="rounded-md border border-red-500/25 bg-red-500/5 p-2 text-[11px]"
+                className="rounded-md border border-red-200 bg-red-50/60 p-2 text-[11px]"
               >
                 <p className="font-mono text-red-700">{issue.code}</p>
                 <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{issue.path}</p>
@@ -153,7 +153,7 @@ export function ValidationPanel({ graph, onGraphChanged, busy }: Props) {
       </div>
 
       {error ? (
-        <pre role="alert" className="mt-4 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-red-500/30 bg-red-500/10 p-2 font-mono text-[11px] text-red-700">
+        <pre role="alert" className="mt-4 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-red-200 bg-red-50 p-2 font-mono text-[11px] text-red-800">
           {error}
         </pre>
       ) : null}

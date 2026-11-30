@@ -1,6 +1,63 @@
 # AceFlow progress
 
-Updated: 2026-11-30
+Updated: 2026-12-01
+
+## Learner-flow redesign — Phase 2 UI
+
+Status: implementation complete and verified. This is a UI and flow pass on the
+Phase 2 gate. The schema, migrations, auth, APIs, demo isolation, and published
+graph reads are unchanged.
+
+### Done
+
+- [x] Minimal `/studio` entry: “What do you want to learn?”, optional title,
+      pasted syllabus or text-based PDF, one **Generate learning map** action,
+      and a plain reading/building state.
+- [x] Generated and published maps open at `/graphs/[graphId]` with a flat,
+      top-down DAG of equal-size cards: unit, topic, and concept ranks, multiple
+      prerequisites, solid hierarchy edges, and dashed accepted-prerequisite
+      edges. Search, unit filter, fit, zoom, pan, and focus are preserved.
+- [x] Clicking a card opens an in-map concept panel with overview provenance,
+      subtopics, prerequisite/dependent navigation, previous/next, local done
+      ticks, **Open full learning page**, and an easy return to the map. The
+      graph viewport is preserved.
+- [x] `/learn/[graphId]/[conceptId]` remains directly loadable and refresh-safe,
+      with the same recorded content and relationship navigation.
+- [x] **Generate video** is an honest placeholder. The dialog says video is not
+      available yet, and no render job, stored asset, or Manim pipeline exists.
+- [x] Review, editing, validation, publishing, and new-draft creation moved to
+      the secondary `/studio/review/[graphId]` route. Only drafts link there.
+- [x] Light, calm visual system replaces the dark emerald/gold theme, including
+      landing page, header, map cards, concept view, review panels, and error
+      states.
+- [x] Mobile layout fits the whole map first; search or tap opens a readable
+      full-width concept drawer. A window-width change refits the map instead of
+      restoring an offscreen desktop viewport.
+- [x] Playwright specs rewritten for the new learner journey, including the
+      honest video dialog, secondary review route, publish/draft cycle, demo
+      isolation/reset, and a 390×844 mobile drawer.
+
+### Verification actually run
+
+| Command | Result |
+| --- | --- |
+| `cd backend && uv run ruff check .` | passed |
+| `cd backend && uv run ruff format --check .` | passed |
+| `cd backend && uv run pytest` | **63 passed** |
+| `npm --prefix frontend run lint` | passed |
+| `npm --prefix frontend run typecheck` | passed |
+| `npm --prefix frontend run test` | **25 passed** |
+| `npm --prefix frontend run build` | passed (`/`, `/graphs`, `/graphs/[graphId]`, `/learn/[graphId]/[conceptId]`, `/studio`, `/studio/review/[graphId]`) |
+| `npm run test:e2e` | **4 passed** (landing, generation/review/publish, published learning journey, demo + mobile drawer) |
+
+### Not run / incomplete
+
+- Docker is still unavailable locally, so compose/Caddy runtime checks were not
+  run here.
+- No video renderer, lesson generation, server-side learner state, quizzes,
+  mastery, or recommendations were added.
+- The `demo-graph-light.png` landing preview was recaptured from the light demo
+  map at 1440×921; it is a real screenshot, not a mock.
 
 ## Phase 2 — interactive concept graph and learning workspace
 

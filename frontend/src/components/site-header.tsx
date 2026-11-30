@@ -59,17 +59,11 @@ export function SiteHeader() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [menuOpen]);
 
-  const links = user
-    ? [
-        { href: "/", label: "Overview" },
-        { href: "/studio", label: "Dashboard" },
-        { href: "/graphs", label: "Workspace" },
-      ]
-    : [
-        { href: "/", label: "Overview" },
-        { href: "/studio", label: "Studio" },
-        { href: "/graphs", label: "Graphs" },
-      ];
+  const links = [
+    { href: "/", label: "Overview" },
+    { href: "/studio", label: "Learn" },
+    { href: "/graphs", label: "My maps" },
+  ];
 
   function authHref(mode: "login" | "register") {
     return `/studio?auth=${mode}#account`;

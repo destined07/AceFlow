@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { Studio } from "@/components/studio/studio";
 
 export const metadata: Metadata = {
-  title: "Studio",
-  description: "Phase 1: turn a syllabus into a reviewable prerequisite graph.",
+  title: "Learn",
+  description: "Turn a syllabus into a visual learning map you can follow concept by concept.",
 };
 
 export default function StudioPage() {

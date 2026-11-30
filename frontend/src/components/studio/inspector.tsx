@@ -122,7 +122,7 @@ function NodeEditor({
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800">
           {error}
         </p>
       ) : null}
@@ -269,7 +269,7 @@ export function Inspector({
       </div>
 
       {error ? (
-        <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-700">
+        <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800">
           {error}
         </p>
       ) : null}

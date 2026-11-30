@@ -2,24 +2,27 @@
 
 **Plan, Visualise, and Ace.**
 
-AceFlow turns a syllabus into a reviewable, prerequisite-aware concept graph.
-It extracts the structure, validates it in code, and lets you explore concepts
-with their source provenance. Teaching, quizzes, and mastery recommendations are
-future work; the concept graph is the central object today.
+AceFlow turns a syllabus into a reviewable, prerequisite-aware concept map.
+Paste a syllabus or upload a text-based PDF, generate a visual learning DAG, and
+open one concept at a time with the source quote behind it. Videos are a visible
+entry point, not a working renderer; teaching, quizzes, and mastery
+recommendations remain future work.
 
-> **Status: Phase 2 — interactive concept graph and learning workspace.** The
-> Phase 1 ingestion/review pipeline is intact, and published graphs are now
-> explorable through `/graphs/[graphId]` with top-down DAG layout, topic group
-> collapse, search, filtering, relationship highlighting, an on-demand concept
-> inspector, and dedicated `/learn/[graphId]/[conceptId]` pages backed by
-> syllabus provenance. A reserved, isolated **Try demo** workspace lets
-> evaluators exercise the authenticated flow without signing up. No learner
-> state, quizzes, mastery, recommendations, Manim, or eval results are claimed
-> yet.
+> **Status: Phase 2 — learner-first concept map and learning view.** The Phase 1
+> ingestion/review pipeline is intact. `/studio` is now a minimal starting point:
+> “What do you want to learn?”, a syllabus box or PDF upload, and one
+> **Generate learning map** action. Generated and published maps open at
+> `/graphs/[graphId]` with a flat, top-down DAG, search, unit filtering, focus,
+> prerequisite highlighting, and an on-demand concept panel. Full concept pages
+> live at `/learn/[graphId]/[conceptId]`. Review and publishing tools moved to
+> `/studio/review/[graphId]` so the learner path stays uncluttered. A reserved,
+> isolated **Try demo** workspace exercises the same flow with synthetic data.
+> Completion ticks are local to the browser. No quizzes, mastery,
+> recommendations, Manim, or eval results are claimed.
 
-![AceFlow demo graph](frontend/public/images/demo-graph.png)
+![AceFlow demo graph](frontend/public/images/demo-graph-light.png)
 
-*Published graph preview from the isolated demo workspace. Solid edges show
+*Learning map preview from the isolated demo workspace. Solid edges show
 hierarchy; dashed edges show prerequisites.*
 
 ## Why this shape
@@ -44,6 +47,25 @@ The curriculum graph is owner-scoped structure. The learner overlay is private:
 mastery, evidence events, review schedule, and completion. They are never the
 same table. Sharing and collaborative editing are not implemented.
 
+## Learner flow
+
+1. `/studio` asks **“What do you want to learn?”** and accepts pasted syllabus
+   text or a text-based PDF. The page keeps only an optional title and one
+   **Generate learning map** action.
+2. Generation opens the new draft at `/graphs/[graphId]`. Units, topics, and
+   concepts are arranged top to bottom; solid grey edges show containment and
+   dashed green edges show accepted prerequisites.
+3. Search or click a card to open the concept panel. It shows the recorded
+   overview, subtopics, prerequisite/dependent relationships, the syllabus quote,
+   local done ticks, and **Open full learning page** for
+   `/learn/[graphId]/[conceptId]`.
+4. **Generate video** is an honest placeholder. It opens a dialog that says video
+   is not available yet; no render job is created, queued, or stored.
+
+Draft maps link to secondary review tools at `/studio/review/[graphId]`.
+Publishing, editing, validation, and new-draft creation live there, not in the
+learner map. Published maps are immutable and omit the review link.
+
 ## Implemented now
 
 | Area | Implemented | Evidence |
@@ -58,7 +80,8 @@ same table. Sharing and collaborative editing are not implemented.
 | Trust | Strict proposal schemas, deterministic DAG/hierarchy/span validation, prompt-injection tests, redacted traces | `backend/tests/test_phase1_validation.py`, `test_phase1_api.py` |
 | Graph | Versioned draft/published graphs, review, editing, immutable published versions, owner isolation | `backend/tests/test_phase1_api.py` |
 | Published reads | Owner-scoped published graph, concept search/filter, and concept detail with provenance and navigation | `backend/tests/test_phase2_api.py` |
-| Web | Next.js App Router, Tailwind, Geist, runtime health card, `/studio` review, `/graphs` exploration, `/learn` concept pages | `frontend` build, Vitest, Playwright |
+| Learner web flow | Minimal `/studio` starter, top-down `/graphs/[graphId]` map, concept panel, `/learn` pages, local completion ticks, honest video placeholder | `frontend` build, Vitest, Playwright |
+| Review web flow | Secondary `/studio/review/[graphId]` editor with prerequisite review, validation, publish, and new draft | `tests/e2e/studio.spec.ts` |
 | CI | Backend, frontend, E2E, compose build jobs | `.github/workflows/ci.yml` |
 
 Not yet implemented: learner model, lesson explanations, quizzes, tutoring,
@@ -80,8 +103,9 @@ make dev
 Open:
 
 - Web: <http://localhost:3000>
-- Studio: <http://localhost:3000/studio>
-- Published graphs: <http://localhost:3000/graphs>
+- Learn / create a map: <http://localhost:3000/studio>
+- My maps: <http://localhost:3000/graphs>
+- Secondary review tools: <http://localhost:3000/studio/review/{graphId}>
 - Guided demo: choose **Try demo** in the header (no signup required)
 - API docs: <http://localhost:8000/docs>
 - Health: <http://localhost:8000/api/health>
@@ -169,9 +193,12 @@ aceflow/
   runs the API on port 8010 to keep the test hermetic.
 - Only text-based PDFs are supported. Scanned PDFs fail explicitly; OCR is not
   in Phase 1.
-- No learner state, tutoring, quizzes, recommendations, Manim, sharing, or eval
-  results. `eval/` is a Phase 7 deliverable; `make eval` exits with a clear
-  "not implemented" message rather than printing invented numbers.
+- No server-side learner state, tutoring, quizzes, recommendations, Manim,
+  sharing, or eval results. Done ticks are stored only in the browser
+  (`localStorage`) and are not mastery evidence. **Generate video** is a
+  placeholder, not a renderer. `eval/` is a Phase 7 deliverable; `make eval`
+  exits with a clear "not implemented" message rather than printing invented
+  numbers.
 
 ## Evaluation
 

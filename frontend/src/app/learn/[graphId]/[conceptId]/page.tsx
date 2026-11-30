@@ -4,7 +4,7 @@ import { ConceptPage } from "@/components/learn/concept-page";
 
 export const metadata: Metadata = {
   title: "Concept",
-  description: "Syllabus evidence and prerequisite context for an AceFlow concept.",
+  description: "Learn an AceFlow concept with its relationships and syllabus source.",
 };
 
 export default async function LearnConceptPage({

@@ -1,21 +1,21 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
   Handle,
-  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
   type NodeProps,
 } from "@xyflow/react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import "@xyflow/react/dist/style.css";
 
+import { CompletionToggle, completedNodeClass } from "@/components/graph-completion";
 import {
-  GRAPH_COLORS,
   layoutGraph,
   type ConceptData,
   type ConceptFlowNode,
@@ -23,85 +23,50 @@ import {
 import type { GraphOut } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const kindStyles: Record<ConceptData["kind"], string> = {
-  unit: "border-primary/30 bg-primary/5 text-foreground",
-  topic: "border-sky-600/25 bg-sky-50 text-sky-900",
-  subtopic: "border-violet-600/25 bg-violet-50 text-violet-900",
-  concept: "border-amber-600/25 bg-amber-50 text-amber-900",
+const kindLabels: Record<ConceptData["kind"], string> = {
+  unit: "Unit",
+  topic: "Topic",
+  subtopic: "Subtopic",
+  concept: "Concept",
+};
+
+const cardStyles: Record<ConceptData["kind"], string> = {
+  unit: "border-emerald-200 bg-emerald-50/70",
+  topic: "border-[#d7e4dc] bg-white",
+  subtopic: "border-[#dfe8e2] bg-white",
+  concept: "border-[#dbe4dd] bg-white",
+};
+
+const accentStyles: Record<ConceptData["kind"], string> = {
+  unit: "bg-emerald-500",
+  topic: "bg-emerald-400",
+  subtopic: "bg-emerald-300",
+  concept: "bg-amber-400",
 };
 
 const roleStyles: Record<ConceptData["role"], string> = {
-  selected: "border-primary bg-primary/10 ring-2 ring-primary/30",
-  prerequisite: "border-sky-500 bg-sky-50",
-  dependent: "border-violet-500 bg-violet-50",
-  dimmed: "opacity-30 saturate-50",
+  selected:
+    "border-primary ring-2 ring-primary/20 shadow-[0_10px_26px_rgba(15,122,90,0.14)]",
+  prerequisite: "border-sky-300",
+  dependent: "border-violet-300",
+  dimmed: "opacity-30",
   default: "",
 };
 
 function ConceptCard({ id, data }: NodeProps<ConceptFlowNode>) {
   const grouped = data.kind !== "concept";
-
-  if (grouped) {
-    return (
-      <div
-        aria-label={`${data.title} group${data.group?.collapsed ? ", collapsed" : ""}`}
-        className={cn(
-          "pointer-events-none flex h-full w-full flex-col rounded-xl border border-dashed bg-card/60",
-          kindStyles[data.kind],
-          roleStyles[data.role],
-        )}
-      >
-        <Handle
-          id="top"
-          type="target"
-          position={Position.Top}
-          isConnectable={false}
-          className="!size-1.5 !border-none !bg-primary"
-        />
-        <div className="pointer-events-auto flex items-start justify-between gap-3 border-b border-border/70 px-3 py-2">
-          <div className="min-w-0">
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] opacity-70">
-              {data.kind}
-            </span>
-            <p className="truncate text-xs font-semibold">{data.title}</p>
-          </div>
-          {data.onToggleGroup ? (
-            <button
-              type="button"
-              aria-label={`${data.group?.collapsed ? "Expand" : "Collapse"} ${data.title}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                data.onToggleGroup?.(id);
-              }}
-              className="rounded-md border border-border bg-background px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground hover:border-primary/40 hover:text-foreground"
-            >
-              {data.group?.collapsed ? "Expand" : "Collapse"}
-            </button>
-          ) : null}
-        </div>
-        {data.group?.collapsed ? (
-          <p className="px-3 py-2 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
-            {data.group.hiddenCount} hidden · {data.group.childCount} direct
-          </p>
-        ) : null}
-        <Handle
-          id="bottom"
-          type="source"
-          position={Position.Bottom}
-          isConnectable={false}
-          className="!size-1.5 !border-none !bg-primary"
-        />
-      </div>
-    );
-  }
-
   return (
     <div
-      aria-label={`${data.title}${data.role === "selected" ? ", selected" : ""}`}
+      aria-label={`${kindLabels[data.kind]} ${data.title}${
+        data.group?.collapsed ? ", collapsed" : ""
+      }${data.group?.collapsed ? `, ${data.group.hiddenCount} hidden` : ""}${
+        data.role === "selected" ? ", selected" : ""
+      }${data.completed ? ", done" : ""}`}
       className={cn(
-        "flex h-full w-full flex-col justify-center rounded-lg border bg-card px-3 py-2 transition-all duration-200",
-        kindStyles[data.kind],
+        "group relative flex h-full w-full flex-col justify-center overflow-hidden rounded-xl border px-3.5 py-2 text-left shadow-[0_1px_2px_rgba(20,32,27,0.04)] transition-all duration-200",
+        cardStyles[data.kind],
         roleStyles[data.role],
+        data.completed ? completedNodeClass : "",
       )}
     >
       <Handle
@@ -111,34 +76,52 @@ function ConceptCard({ id, data }: NodeProps<ConceptFlowNode>) {
         isConnectable={false}
         className="!size-1.5 !border-none !bg-primary"
       />
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-mono text-[9px] uppercase tracking-[0.14em] opacity-70">
-          {data.kind}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-y-3 left-0 w-0.5 rounded-r-full",
+          accentStyles[data.kind],
+        )}
+      />
+      <div className="flex min-h-5 items-center gap-1.5 pl-1.5">
+        <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          {kindLabels[data.kind]}
         </span>
-        <span className="shrink-0 font-mono text-[9px] opacity-70">
-          {Math.round(data.confidence * 100)}%
-        </span>
+        {data.group?.collapsed && data.group.hiddenCount > 0 ? (
+          <span className="rounded-full bg-muted px-1.5 py-px text-[9px] font-medium text-muted-foreground">
+            {data.group.hiddenCount} hidden
+          </span>
+        ) : null}
+        {grouped && data.group && data.onToggleGroup ? (
+          <button
+            type="button"
+            aria-label={`${data.group.collapsed ? "Expand" : "Collapse"} ${data.title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              data.onToggleGroup?.(id);
+            }}
+            className="ml-auto grid size-5 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            {data.group.collapsed ? (
+              <ChevronRight className="size-3.5" aria-hidden />
+            ) : (
+              <ChevronDown className="size-3.5" aria-hidden />
+            )}
+          </button>
+        ) : data.onToggleComplete ? (
+          <span className="ml-auto">
+            <CompletionToggle
+              title={data.title}
+              completed={data.completed}
+              onToggle={() => data.onToggleComplete?.(id)}
+              compact
+            />
+          </span>
+        ) : null}
       </div>
-      <p className="mt-1 line-clamp-2 text-xs font-medium leading-4">{data.title}</p>
-      {data.explore ? (
-        <>
-          {data.description ? (
-            <p className="mt-1 line-clamp-1 text-[10px] leading-4 opacity-70">{data.description}</p>
-          ) : null}
-          <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[9px] opacity-65">
-            <span className="truncate">{data.moduleTitle || "standalone"}</span>
-            <span className="shrink-0">
-              {data.prerequisiteCount > 0 ? `${data.prerequisiteCount} before` : ""}
-              {data.dependentCount > 0 ? ` · ${data.dependentCount} after` : ""}
-            </span>
-          </div>
-        </>
-      ) : (
-        <p className="mt-1 font-mono text-[9px] opacity-65">
-          {data.origin}
-          {data.page != null ? ` · p${data.page}` : ""}
-        </p>
-      )}
+      <p className="mt-0.5 line-clamp-2 pl-1.5 text-[15px] font-semibold leading-5 text-foreground">
+        {data.title}
+      </p>
       <Handle
         id="bottom"
         type="source"
@@ -152,11 +135,11 @@ function ConceptCard({ id, data }: NodeProps<ConceptFlowNode>) {
 
 const nodeTypes = { concept: ConceptCard };
 const EMPTY_IDS: ReadonlySet<string> = new Set<string>();
+const VIEWPORT_PREFIX = "aceflow:viewport:";
 
 type Props = {
   graph: GraphOut;
   selectedNodeId: string | null;
-  selectedEdgeId?: string | null;
   onSelectNode: (id: string | null) => void;
   onSelectEdge?: (id: string) => void;
   explore?: boolean;
@@ -166,13 +149,43 @@ type Props = {
   visibleNodeIds?: ReadonlySet<string>;
   collapsedGroupIds?: ReadonlySet<string>;
   onToggleGroup?: (id: string) => void;
+  completedIds?: ReadonlySet<string>;
+  onToggleComplete?: (id: string) => void;
   onPaneClick?: () => void;
+  className?: string;
 };
+
+function readViewport(graphId: string) {
+  try {
+    const saved = window.sessionStorage.getItem(`${VIEWPORT_PREFIX}${graphId}`);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as {
+      x?: unknown;
+      y?: unknown;
+      zoom?: unknown;
+      width?: unknown;
+    };
+    if (
+      typeof parsed.x === "number" &&
+      typeof parsed.y === "number" &&
+      typeof parsed.zoom === "number"
+    ) {
+      // A map fitted on a wide window is not useful on a phone, so ignore a
+      // saved viewport that was captured at a very different window width.
+      if (typeof parsed.width === "number" && Math.abs(parsed.width - window.innerWidth) > 160) {
+        return null;
+      }
+      return { x: parsed.x, y: parsed.y, zoom: parsed.zoom };
+    }
+  } catch {
+    // Viewport persistence is optional.
+  }
+  return null;
+}
 
 function GraphCanvasInner({
   graph,
   selectedNodeId,
-  selectedEdgeId = null,
   onSelectNode,
   onSelectEdge,
   explore = false,
@@ -182,14 +195,21 @@ function GraphCanvasInner({
   visibleNodeIds,
   collapsedGroupIds,
   onToggleGroup,
+  completedIds,
+  onToggleComplete,
   onPaneClick,
+  className,
 }: Props) {
   const flow = useReactFlow();
+  const [ready, setReady] = useState(false);
+  const [initialViewport] = useState(() => readViewport(graph.id));
+  const lastWindowWidth = useRef(0);
   const prerequisiteScope = prerequisiteIds ?? EMPTY_IDS;
   const dependentScope = dependentIds ?? EMPTY_IDS;
   const dimmedScope = dimmedNodeIds ?? EMPTY_IDS;
   const visibleScope = visibleNodeIds;
   const collapsedScope = collapsedGroupIds ?? EMPTY_IDS;
+  const completedScope = completedIds ?? EMPTY_IDS;
   const { nodes, edges } = useMemo(
     () =>
       layoutGraph(graph, {
@@ -200,6 +220,8 @@ function GraphCanvasInner({
         visibleNodeIds: visibleScope,
         collapsedGroupIds: collapsedScope,
         onToggleGroup,
+        completedIds: completedScope,
+        onToggleComplete,
         explore,
       }),
     [
@@ -211,142 +233,102 @@ function GraphCanvasInner({
       visibleScope,
       collapsedScope,
       onToggleGroup,
+      completedScope,
+      onToggleComplete,
       explore,
     ],
   );
 
-  const selectedEdge = graph.edges.find((edge) => edge.id === selectedEdgeId) ?? null;
-  const selected = nodes.find((node) => node.id === selectedNodeId) ?? null;
-
   useEffect(() => {
-    if (!explore) return;
+    if (!ready || !selectedNodeId) return;
     const frame = requestAnimationFrame(() => {
-      void flow.fitView({ padding: 0.2, duration: 220 });
+      const rendered = flow.getNode(selectedNodeId);
+      if (!rendered) return;
+      const node = nodes.find((item) => item.id === selectedNodeId);
+      const width = rendered.measured?.width ?? node?.data.layoutWidth ?? 260;
+      const height = rendered.measured?.height ?? node?.data.layoutHeight ?? 76;
+      void flow.setCenter(rendered.position.x + width / 2, rendered.position.y + height / 2, {
+        zoom: 1.02,
+        duration: 280,
+      });
     });
     return () => cancelAnimationFrame(frame);
-  }, [explore, flow, graph.id, visibleScope, collapsedScope]);
+  }, [ready, selectedNodeId, flow, nodes]);
 
-  function focusSelected() {
-    if (!selected) return;
-    const rendered = flow.getNode(selected.id);
-    const width = rendered?.measured?.width ?? selected.data.layoutWidth ?? 224;
-    const height = rendered?.measured?.height ?? selected.data.layoutHeight ?? 78;
-    void flow.setCenter(selected.position.x + width / 2, selected.position.y + height / 2, {
-      zoom: 1.2,
-      duration: 260,
-    });
-  }
+  useEffect(() => {
+    lastWindowWidth.current = window.innerWidth;
+    let timer: number | undefined;
+    const onResize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const width = window.innerWidth;
+        if (Math.abs(width - lastWindowWidth.current) < 120) return;
+        lastWindowWidth.current = width;
+        void flow.fitView({ padding: "8%", maxZoom: 1, duration: 200 });
+      }, 180);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [flow]);
+
+  const rememberViewport = useCallback(
+    (_event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+      try {
+        window.sessionStorage.setItem(
+          `${VIEWPORT_PREFIX}${graph.id}`,
+          JSON.stringify({ ...viewport, width: window.innerWidth }),
+        );
+      } catch {
+        // Viewport persistence is optional.
+      }
+    },
+    [graph.id],
+  );
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            graph canvas · {explore ? "interactive map" : "deterministic layout"}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {explore
-              ? "Top-down view. Drag to pan, scroll to zoom, collapse a group, or select a concept."
-              : "Solid green lines show hierarchy; dashed lines show prerequisites from untrusted model output."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {explore ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void flow.fitView({ padding: 0.2, duration: 260 })}
-                className="rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-              >
-                Fit graph
-              </button>
-              <button
-                type="button"
-                onClick={() => void flow.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 260 })}
-                className="rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-              >
-                Reset view
-              </button>
-              <button
-                type="button"
-                onClick={focusSelected}
-                disabled={!selected}
-                className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Focus concept
-              </button>
-            </>
-          ) : null}
-          <div className="flex flex-wrap gap-3 font-mono text-[10px] text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <span
-                className="h-0.5 w-4"
-                style={{ backgroundColor: GRAPH_COLORS.hierarchy }}
-              />{" "}
-              contains
-            </span>
-            <span className="flex items-center gap-1">
-              <span
-                className="h-0.5 w-4 border-t border-dashed"
-                style={{ borderColor: GRAPH_COLORS.proposed }}
-              />{" "}
-              proposed
-            </span>
-            <span className="flex items-center gap-1">
-              <span
-                className="h-0.5 w-4 border-t border-dashed"
-                style={{ borderColor: GRAPH_COLORS.accepted }}
-              />{" "}
-              accepted
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="h-[540px] w-full bg-background">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable
-          fitView
-          fitViewOptions={{ padding: 0.2 }}
-          minZoom={0.12}
-          maxZoom={1.8}
-          onNodeClick={(_event, node) => onSelectNode(node.id)}
-          onPaneClick={onPaneClick}
-          onEdgeClick={(_event, edge) => {
-            if (!explore && edge.data?.relation === "prerequisite" && onSelectEdge) {
-              onSelectEdge(edge.data.sourceId);
-            }
-          }}
+    <div className={cn("relative h-full w-full overflow-hidden bg-[#fbfcfa]", className)}>
+      <div className="absolute right-4 top-4 z-10">
+        <button
+          type="button"
+          onClick={() => void flow.fitView({ padding: "8%", maxZoom: 1, duration: 260 })}
+          className="rounded-full border border-border bg-white/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur transition-colors hover:border-primary/40 hover:text-foreground"
         >
-          <Background gap={22} size={1} color="#dce5e0" />
-          <Controls showInteractive={false} />
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor={(node) => {
-              const kind = (node.data as ConceptData).kind;
-              return kind === "unit"
-                ? GRAPH_COLORS.hierarchy
-                : kind === "concept"
-                  ? GRAPH_COLORS.proposed
-                  : "#7ba3d8";
-            }}
-            maskColor="rgba(248, 250, 249, 0.75)"
-          />
-        </ReactFlow>
+          Fit to screen
+        </button>
       </div>
 
-      <div className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-        {nodes.length} of {graph.nodes.length} concepts · {edges.length} relationships · version{" "}
-        {graph.version.version_number}{" "}
-        <span className="font-mono uppercase">{graph.version.status}</span>
-        {selectedEdge && !explore ? " · prerequisite selected" : ""}
-      </div>
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable
+        defaultViewport={initialViewport ?? undefined}
+        fitView={!initialViewport}
+        fitViewOptions={{ padding: "8%", maxZoom: 1 }}
+        minZoom={0.04}
+        maxZoom={1.6}
+        onInit={() => setReady(true)}
+        onNodeClick={(_event, node) => {
+          onSelectNode(node.id);
+          const data = node.data as ConceptData;
+          if (data.group?.collapsed && onToggleGroup) onToggleGroup(node.id);
+        }}
+        onPaneClick={onPaneClick}
+        onMoveEnd={rememberViewport}
+        onEdgeClick={(_event, edge) => {
+          if (!explore && edge.data?.relation === "prerequisite" && onSelectEdge) {
+            onSelectEdge(edge.data.sourceId);
+          }
+        }}
+      >
+        <Background gap={28} size={1} color="#e1e9e3" />
+        <Controls showInteractive={false} />
+      </ReactFlow>
     </div>
   );
 }
