@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,6 +41,10 @@ class Settings(BaseSettings):
 
     session_ttl_hours: int = Field(default=168, gt=0, le=720)
     session_cookie_name: str = "aceflow_session"
+    session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    session_cookie_domain: str | None = None
+    # None means "Secure in production, plain HTTP outside production".
+    session_cookie_secure: bool | None = None
 
     demo_mode: bool = True
     demo_email: str = "demo@aceflow.example"
@@ -61,15 +66,35 @@ class Settings(BaseSettings):
 
     @field_validator("cors_origins")
     @classmethod
-    def _reject_wildcard_origin(cls, value: str) -> str:
-        # Credentialed CORS must never reflect an arbitrary origin.
-        if "*" in [origin.strip() for origin in value.split(",")]:
+    def _normalize_cors_origins(cls, value: str) -> str:
+        # Credentialed CORS must use exact origins, never patterns or wildcards.
+        origins = [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+        if any("*" in origin for origin in origins):
             raise ValueError("ACEFLOW_CORS_ORIGINS cannot contain '*' with credentials enabled")
-        return value
+        if not origins:
+            raise ValueError("ACEFLOW_CORS_ORIGINS must contain at least one origin")
+        return ",".join(origins)
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def secure_cookies(self) -> bool:
+        if self.session_cookie_secure is not None:
+            return self.session_cookie_secure
+        return self.environment == "production"
+
+    @model_validator(mode="after")
+    def _validate_deployment_settings(self) -> Self:
+        if self.environment == "production":
+            for origin in self.cors_origin_list:
+                parsed = urlsplit(origin)
+                if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
+                    raise ValueError("production CORS origins must use HTTPS")
+        if self.session_cookie_samesite == "none" and not self.secure_cookies:
+            raise ValueError("SameSite=none requires secure cookies")
+        return self
 
 
 @lru_cache

@@ -20,6 +20,7 @@ from .api import (
 from .config import Settings, get_settings
 from .db import create_db_engine, create_session_factory, init_db
 from .llm import build_llm_client
+from .middleware import RequestPolicyMiddleware
 from .tracing import TraceLogger
 
 
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.tracer = tracer
     app.state.llm = llm_client
 
+    app.add_middleware(RequestPolicyMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

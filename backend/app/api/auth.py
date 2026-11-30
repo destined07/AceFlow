@@ -11,6 +11,7 @@ from ..auth import (
     current_user,
     db_session,
     revoke_user_session,
+    session_cookie_delete_kwargs,
     session_cookie_kwargs,
 )
 from ..config import Settings
@@ -81,13 +82,7 @@ def logout(
 ) -> None:
     settings: Settings = request.app.state.settings
     revoke_user_session(session, request.cookies.get(settings.session_cookie_name))
-    response.delete_cookie(
-        key=settings.session_cookie_name,
-        path="/",
-        httponly=True,
-        samesite="lax",
-        secure=settings.environment == "production",
-    )
+    response.delete_cookie(**session_cookie_delete_kwargs(settings))  # type: ignore[arg-type]
 
 
 @router.get("/me", response_model=UserOut)

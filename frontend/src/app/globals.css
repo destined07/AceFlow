@@ -76,17 +76,3 @@ body {
 .react-flow__edge-textbg {
   fill: var(--color-card);
 }
-
-@keyframes soft-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.85;
-  }
-}
-
-.animate-soft-pulse {
-  animation: soft-pulse 2.4s ease-in-out infinite;
-}

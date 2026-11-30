@@ -2,9 +2,10 @@
 
 **Plan, Visualise, and Ace.**
 
-AceFlow turns a syllabus into a prerequisite-aware concept graph, teaches each
-concept, and recommends what to learn or revise next from evidence of mastery.
-The concept graph is the central object. Completion is not mastery.
+AceFlow turns a syllabus into a reviewable, prerequisite-aware concept graph.
+It extracts the structure, validates it in code, and lets you explore concepts
+with their source provenance. Teaching, quizzes, and mastery recommendations are
+future work; the concept graph is the central object today.
 
 > **Status: Phase 2 — interactive concept graph and learning workspace.** The
 > Phase 1 ingestion/review pipeline is intact, and published graphs are now
@@ -16,11 +17,10 @@ The concept graph is the central object. Completion is not mastery.
 > state, quizzes, mastery, recommendations, Manim, or eval results are claimed
 > yet.
 
-![AceFlow Phase 0 home](docs/screenshots/phase0-home.png)
+![AceFlow demo graph](frontend/public/images/demo-graph.png)
 
-*Phase 0 screenshot: Next.js production server + FastAPI on port 8010. It proves
-the original shell only; see `/studio` for the Phase 1 workflow and `/graphs` for
-Phase 2 published-graph navigation.*
+*Published graph preview from the isolated demo workspace. Solid edges show
+hierarchy; dashed edges show prerequisites.*
 
 ## Why this shape
 
@@ -100,6 +100,14 @@ ACEFLOW_LLM_API_KEY=<your key>
 Never expose the key to the browser or commit `.env`. Restart the API and the
 worker after changing provider settings.
 
+## Deployment
+
+For a public single-host deployment with HTTPS, persistent SQLite, and a
+background worker, follow [`docs/deployment.md`](docs/deployment.md). It uses
+the existing Docker Compose stack with a same-origin Caddy reverse proxy and a
+named volume shared by the API and worker. Do not deploy this SQLite setup to
+ephemeral/serverless hosting or scale it across multiple API/worker processes.
+
 ## Commands
 
 ```bash
@@ -154,9 +162,9 @@ aceflow/
 
 ## Current limitations
 
-- Docker is not installed on the development machine used for Phase 0, so
-  `docker compose build/up` and the compose services were **not run** locally.
-  The compose files are written but unverified here.
+- Docker is not installed on the development machine used locally, so
+  `docker compose build/up` was **not run** locally. CI validates the compose
+  configuration, builds the images, starts the stack, and smoke-tests health.
 - Local port 8000 was occupied by an unrelated process; the Playwright suite
   runs the API on port 8010 to keep the test hermetic.
 - Only text-based PDFs are supported. Scanned PDFs fail explicitly; OCR is not

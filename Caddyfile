@@ -1,0 +1,31 @@
+{$ACEFLOW_DOMAIN} {
+	encode zstd gzip
+
+	log {
+		output stdout
+	}
+
+	handle /api/* {
+		# Overwrite, rather than append to, any client-supplied forwarding header.
+		# The API rate limiter uses this value, so a client must not spoof it.
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle /docs* {
+		reverse_proxy api:8000
+	}
+
+	handle /openapi.json {
+		reverse_proxy api:8000
+	}
+
+	handle /redoc* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

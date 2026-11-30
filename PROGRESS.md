@@ -205,8 +205,8 @@ Status: implementation complete and verified; Phase 2 builds on this commit.
 Port 8000 is occupied by an unrelated local process (`python -m http.server`).
 Playwright therefore starts the API on port 8010 and injects
 `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010`. Manual `make dev` still uses 8000;
-if that port is busy, set `ACEFLOW_PORT` / run uvicorn on another port and set
-`NEXT_PUBLIC_API_URL` accordingly.
+if that port is busy, run `make dev API_PORT=8010`; the Makefile sets both
+uvicorn's port and `NEXT_PUBLIC_API_URL`.
 
 ### Next gate
 

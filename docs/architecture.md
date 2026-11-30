@@ -35,7 +35,10 @@ flowchart LR
 - **Worker** owns long-running work: extraction, analysis, generation, rendering.
 - **Planner** is deterministic Python. It never calls an LLM.
 - **LLM** is replaceable behind `LLMClient`; tests use `FakeLLMClient`.
-- **Postgres** is the production target. SQLite is the development database.
+- **SQLite** is the current single-host deployment database, on a persistent
+  volume shared by API and worker. Postgres remains a future target for
+  multi-node/high-throughput deployments; no driver or configuration is shipped
+  for it yet.
 
 ## 2. The two layers
 
@@ -238,7 +241,7 @@ not rely on detecting malicious sentences. We rely on:
 | Answer-key leakage | Key returned in question payload | Separate public/private DTOs; tests | Serialization mistake |
 | Hallucinated grounding | Tutor cites a nonexistent span | Citation validator; label ungrounded output | Plausible but wrong paraphrase |
 | Session theft | Stolen cookie | httpOnly, Secure, SameSite=Lax, rotation, short expiry | XSS on the origin |
-| CSRF | Cross-site POST | SameSite + CSRF token / origin check for mutations | Misconfigured CORS |
+| CSRF | Cross-site POST | SameSite + exact-origin check for mutations | Misconfigured CORS or multi-process rate limiting |
 | Trace leakage | Full syllabus in JSONL | Hash + preview only, retention, access control | Preview may contain a sensitive line |
 | Supply chain | Malicious package | Lockfiles, Dependabot/manual review, no unpinned Docker tags | Upstream compromise |
 
@@ -247,12 +250,15 @@ not rely on detecting malicious sentences. We rely on:
 - Email + password; argon2id (`time_cost=3`, `memory_cost=65536`,
   `parallelism=4`).
 - Session token is 32 random bytes; only SHA-256 digest is stored.
-- Cookie: `httpOnly`, `Secure` in production, `SameSite=Lax`, bounded lifetime.
+- Cookie: `httpOnly`, `Secure` in production, `SameSite=Lax` by default, bounded
+  lifetime. Domain and SameSite are configurable for same-site deployments.
 - Session rotation on login; revoked sessions are rejected.
 - The reserved demo email cannot be registered or password-logged-in. Demo
   start/reset issue a normal session for the demo principal only; every existing
   owner-scoped query keeps real and demo data separated.
-- Login rate limiting is required before public deployment.
+- Exact-origin checks reject cross-site mutations, and login/registration/demo
+  start are rate limited in the single API process. Multi-process deployments
+  require a shared proxy-level limiter; see `docs/deployment.md`.
 - Every query is scoped by `user_id`; tests must include a cross-user access
   attempt for each new resource.
 - Password reset, email verification, and multi-tenant admin are out of scope.

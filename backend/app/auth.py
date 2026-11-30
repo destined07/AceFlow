@@ -73,11 +73,27 @@ def current_user(
 
 
 def session_cookie_kwargs(settings: Settings) -> dict[str, object]:
-    return {
+    kwargs: dict[str, object] = {
         "key": settings.session_cookie_name,
         "httponly": True,
-        "secure": settings.environment == "production",
-        "samesite": "lax",
+        "secure": settings.secure_cookies,
+        "samesite": settings.session_cookie_samesite,
         "max_age": settings.session_ttl_hours * 3600,
         "path": "/",
     }
+    if settings.session_cookie_domain:
+        kwargs["domain"] = settings.session_cookie_domain
+    return kwargs
+
+
+def session_cookie_delete_kwargs(settings: Settings) -> dict[str, object]:
+    kwargs: dict[str, object] = {
+        "key": settings.session_cookie_name,
+        "httponly": True,
+        "secure": settings.secure_cookies,
+        "samesite": settings.session_cookie_samesite,
+        "path": "/",
+    }
+    if settings.session_cookie_domain:
+        kwargs["domain"] = settings.session_cookie_domain
+    return kwargs

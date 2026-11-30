@@ -6,13 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, LogOut, RotateCcw } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
-import {
-  getMe,
-  logout,
-  resetDemo,
-  startDemo,
-  type User,
-} from "@/lib/api";
+import { TryDemoButton } from "@/components/try-demo-button";
+import { getMe, logout, resetDemo, type User } from "@/lib/api";
 import {
   AUTH_CHANGE_EVENT,
   notifyAuthChanged,
@@ -83,21 +78,6 @@ export function SiteHeader() {
   function goToAuth(mode: "login" | "register") {
     notifyAuthIntent(mode);
     router.push(authHref(mode));
-  }
-
-  async function enterDemo() {
-    setBusy(true);
-    setError(null);
-    try {
-      const current = await startDemo();
-      setUser(current);
-      notifyAuthChanged(current);
-      router.push("/studio");
-    } catch {
-      setError("The demo is unavailable right now.");
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function resetCurrentDemo() {
@@ -237,14 +217,7 @@ export function SiteHeader() {
             </>
           ) : ready ? (
             <>
-              <button
-                type="button"
-                onClick={() => void enterDemo()}
-                disabled={busy}
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "disabled:opacity-50")}
-              >
-                Try demo
-              </button>
+              <TryDemoButton variant="outline" size="sm" />
               <button
                 type="button"
                 onClick={() => goToAuth("login")}

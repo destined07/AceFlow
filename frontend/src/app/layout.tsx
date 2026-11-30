@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s · AceFlow",
   },
   description:
-    "AceFlow turns a syllabus into a prerequisite-aware concept graph, then teaches against evidence of mastery — not completion.",
+    "AceFlow turns a syllabus into a reviewable prerequisite graph with searchable concept pages and syllabus provenance.",
   icons: { icon: "/aceflow-mark.svg" },
 };
 

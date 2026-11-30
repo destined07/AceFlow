@@ -49,7 +49,7 @@ export function HealthCard() {
               state.kind === "ok" && state.health.status === "ok"
                 ? "bg-primary"
                 : state.kind === "loading"
-                  ? "animate-soft-pulse bg-accent"
+                  ? "bg-accent/60"
                   : "bg-amber-400"
             }`}
           />

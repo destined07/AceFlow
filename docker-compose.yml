@@ -1,22 +1,39 @@
+x-backend-env: &backend-env
+  ACEFLOW_ENVIRONMENT: ${ACEFLOW_ENVIRONMENT:-production}
+  ACEFLOW_DATABASE_URL: sqlite:////data/aceflow.db
+  ACEFLOW_TRACE_DIR: /data/traces
+  ACEFLOW_AUTO_CREATE_TABLES: "false"
+  ACEFLOW_CORS_ORIGINS: ${ACEFLOW_CORS_ORIGINS:-http://localhost:3000}
+  ACEFLOW_SESSION_TTL_HOURS: ${ACEFLOW_SESSION_TTL_HOURS:-168}
+  ACEFLOW_SESSION_COOKIE_NAME: ${ACEFLOW_SESSION_COOKIE_NAME:-aceflow_session}
+  ACEFLOW_SESSION_COOKIE_SAMESITE: ${ACEFLOW_SESSION_COOKIE_SAMESITE:-lax}
+  ACEFLOW_SESSION_COOKIE_DOMAIN: ${ACEFLOW_SESSION_COOKIE_DOMAIN:-}
+  ACEFLOW_SESSION_COOKIE_SECURE: ${ACEFLOW_SESSION_COOKIE_SECURE:-true}
+  ACEFLOW_DEMO_MODE: ${ACEFLOW_DEMO_MODE:-true}
+  ACEFLOW_DEMO_EMAIL: ${ACEFLOW_DEMO_EMAIL:-demo@aceflow.example}
+  ACEFLOW_LLM_PROVIDER: ${ACEFLOW_LLM_PROVIDER:-fake}
+  ACEFLOW_LLM_BASE_URL: ${ACEFLOW_LLM_BASE_URL:-}
+  ACEFLOW_LLM_MODEL: ${ACEFLOW_LLM_MODEL:-gpt-4o-mini}
+  ACEFLOW_LLM_API_KEY: ${ACEFLOW_LLM_API_KEY:-}
+  ACEFLOW_LLM_TIMEOUT_SECONDS: ${ACEFLOW_LLM_TIMEOUT_SECONDS:-60}
+  ACEFLOW_LLM_MAX_TOKENS: ${ACEFLOW_LLM_MAX_TOKENS:-6000}
+  ACEFLOW_LLM_STRICT_JSON_SCHEMA: ${ACEFLOW_LLM_STRICT_JSON_SCHEMA:-true}
+
 services:
   api:
     build:
       context: ./backend
+    init: true
+    restart: unless-stopped
     command:
       [
         "sh",
         "-c",
-        "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000",
+        "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'",
       ]
-    environment:
-      ACEFLOW_ENVIRONMENT: production
-      ACEFLOW_DATABASE_URL: sqlite:////data/aceflow.db
-      ACEFLOW_TRACE_DIR: /data/traces
-      ACEFLOW_AUTO_CREATE_TABLES: "false"
-      ACEFLOW_LLM_PROVIDER: fake
-      ACEFLOW_CORS_ORIGINS: http://localhost:3000
+    environment: *backend-env
     ports:
-      - "8000:8000"
+      - "${ACEFLOW_BIND_HOST:-127.0.0.1}:8000:8000"
     volumes:
       - aceflow-data:/data
     healthcheck:
@@ -35,31 +52,60 @@ services:
   worker:
     build:
       context: ./backend
+    init: true
+    restart: unless-stopped
     command: ["python", "-m", "app.worker"]
-    environment:
-      ACEFLOW_ENVIRONMENT: production
-      ACEFLOW_DATABASE_URL: sqlite:////data/aceflow.db
-      ACEFLOW_TRACE_DIR: /data/traces
-      ACEFLOW_AUTO_CREATE_TABLES: "false"
-      ACEFLOW_LLM_PROVIDER: fake
+    environment: *backend-env
     volumes:
       - aceflow-data:/data
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, sys\nme = os.getpid()\nfor pid in os.listdir('/proc'):\n    if not pid.isdigit() or int(pid) == me:\n        continue\n    try:\n        cmdline = open(f'/proc/{pid}/cmdline', 'rb').read()\n    except OSError:\n        continue\n    if b'app.worker' in cmdline:\n        sys.exit(0)\nsys.exit(1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   web:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:8000
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+        # NEXT_PUBLIC_* is inlined at build time. Empty means same-origin /api.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    init: true
+    restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${ACEFLOW_BIND_HOST:-127.0.0.1}:3000:3000"
     depends_on:
       api:
         condition: service_healthy
 
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["proxy"]
+    restart: unless-stopped
+    environment:
+      ACEFLOW_DOMAIN: ${ACEFLOW_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+      - web
+
 volumes:
   aceflow-data:
+  caddy-data:
+  caddy-config:
