@@ -8,6 +8,7 @@ into, and reset deletes only this row (cascading its documents/graphs/jobs).
 from __future__ import annotations
 
 import secrets
+import shutil
 from typing import Any
 
 from sqlalchemy import select
@@ -266,6 +267,8 @@ def reset_demo_workspace(session: Session, settings: Settings) -> User:
     if existing is not None:
         session.delete(existing)
         session.commit()
+    # Video rows cascade with the demo user; remove their persisted MP4 files too.
+    shutil.rmtree(settings.video_media_dir / DEMO_USER_ID, ignore_errors=True)
     user = ensure_demo_user(session, settings)
     seed_demo_workspace(session, user, settings)
     return user

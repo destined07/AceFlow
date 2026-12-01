@@ -16,6 +16,7 @@ from .api import (
     health_router,
     jobs_router,
     syllabi_router,
+    videos_router,
 )
 from .config import Settings, get_settings
 from .db import create_db_engine, create_session_factory, init_db
@@ -66,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(syllabi_router, prefix="/api")
     app.include_router(jobs_router, prefix="/api")
     app.include_router(graph_router, prefix="/api")
+    app.include_router(videos_router, prefix="/api")
     return app
 
 

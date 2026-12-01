@@ -15,8 +15,15 @@ def build_llm_client(
 ) -> LLMClient:
     settings = settings or get_settings()
     if settings.llm_provider == "fake":
+        # Imported lazily: the video planner depends on ``llm.base``, so a
+        # module-level import here would close an import cycle.
+        from ..video.demo import build_fake_video_plan
+
         return FakeLLMClient(
-            {"ProposedGraph": build_fake_graph_response},
+            {
+                "ProposedGraph": build_fake_graph_response,
+                "VideoPlan": build_fake_video_plan,
+            },
             tracer=tracer,
         )
     if settings.llm_provider == "openai_compatible":

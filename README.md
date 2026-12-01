@@ -4,21 +4,23 @@
 
 AceFlow turns a syllabus into a reviewable, prerequisite-aware concept map.
 Paste a syllabus or upload a text-based PDF, generate a visual learning DAG, and
-open one concept at a time with the source quote behind it. Videos are a visible
-entry point, not a working renderer; teaching, quizzes, and mastery
-recommendations remain future work.
+open one concept at a time with the source quote behind it. Any concept can then
+be turned into a short, narrated Manim video rendered in the background. Quizzes
+and mastery recommendations remain future work.
 
-> **Status: Phase 2 — learner-first concept map and learning view.** The Phase 1
-> ingestion/review pipeline is intact. `/studio` is now a minimal starting point:
-> “What do you want to learn?”, a syllabus box or PDF upload, and one
-> **Generate learning map** action. Generated and published maps open at
-> `/graphs/[graphId]` with a flat, top-down DAG, search, unit filtering, focus,
-> prerequisite highlighting, and an on-demand concept panel. Full concept pages
-> live at `/learn/[graphId]/[conceptId]`. Review and publishing tools moved to
-> `/studio/review/[graphId]` so the learner path stays uncluttered. A reserved,
-> isolated **Try demo** workspace exercises the same flow with synthetic data.
-> Completion ticks are local to the browser. No quizzes, mastery,
-> recommendations, Manim, or eval results are claimed.
+> **Status: Phase 2 + concept videos.** The Phase 1 ingestion/review pipeline is
+> intact. `/studio` is a minimal starting point: “What do you want to learn?”,
+> a syllabus box or PDF upload, and one **Generate learning map** action.
+> Generated and published maps open at `/graphs/[graphId]` with a flat, top-down
+> DAG, search, unit filtering, focus, prerequisite highlighting, and an
+> on-demand concept panel. Full concept pages live at
+> `/learn/[graphId]/[conceptId]`. Review and publishing tools live at
+> `/studio/review/[graphId]`. A reserved, isolated **Try demo** workspace
+> exercises the same flow with synthetic data. Completion ticks are local to the
+> browser. Video generation is real: a structured plan is stored, each clip is
+> rendered independently, successful clips survive partial failures, and the
+> API serves the MP4s. No quizzes, mastery, recommendations, or eval results are
+> claimed.
 
 ![AceFlow demo graph](frontend/public/images/demo-graph-light.png)
 
@@ -59,8 +61,11 @@ same table. Sharing and collaborative editing are not implemented.
    overview, subtopics, prerequisite/dependent relationships, the syllabus quote,
    local done ticks, and **Open full learning page** for
    `/learn/[graphId]/[conceptId]`.
-4. **Generate video** is an honest placeholder. It opens a dialog that says video
-   is not available yet; no render job is created, queued, or stored.
+4. **Generate video** plans a short lesson from the concept and its syllabus
+   context, writes a Manim scene per clip, renders each clip in the background,
+   and plays them individually or as a sequence. Progress, per-clip errors,
+   retry, and regenerate are part of the same dialog. Reopening the concept
+   loads the persisted project instead of re-rendering.
 
 Draft maps link to secondary review tools at `/studio/review/[graphId]`.
 Publishing, editing, validation, and new-draft creation live there, not in the
@@ -80,18 +85,30 @@ learner map. Published maps are immutable and omit the review link.
 | Trust | Strict proposal schemas, deterministic DAG/hierarchy/span validation, prompt-injection tests, redacted traces | `backend/tests/test_phase1_validation.py`, `test_phase1_api.py` |
 | Graph | Versioned draft/published graphs, review, editing, immutable published versions, owner isolation | `backend/tests/test_phase1_api.py` |
 | Published reads | Owner-scoped published graph, concept search/filter, and concept detail with provenance and navigation | `backend/tests/test_phase2_api.py` |
-| Learner web flow | Minimal `/studio` starter, top-down `/graphs/[graphId]` map, concept panel, `/learn` pages, local completion ticks, honest video placeholder | `frontend` build, Vitest, Playwright |
+| Concept videos | LLM plan schema, AST source validation, per-clip render jobs, persistent MP4s, retry/regenerate, owner-scoped playback | `backend/tests/test_video.py`, Playwright |
+| Render isolation | Separate renderer image/service, internal-only network, read-only rootfs, dropped capabilities, CPU/memory/PID limits, scrubbed subprocess environment | `backend/Dockerfile.renderer`, `docker-compose.yml`, `backend/app/video/render.py` |
+| Learner web flow | Minimal `/studio` starter, top-down `/graphs/[graphId]` map, concept panel, `/learn` pages, local completion ticks, video generation/playback dialog | `frontend` build, Vitest, Playwright |
 | Review web flow | Secondary `/studio/review/[graphId]` editor with prerequisite review, validation, publish, and new draft | `tests/e2e/studio.spec.ts` |
 | CI | Backend, frontend, E2E, compose build jobs | `.github/workflows/ci.yml` |
 
 Not yet implemented: learner model, lesson explanations, quizzes, tutoring,
-recommendations, Manim, assessments, revision scheduling, analytics, eval report,
+recommendations, assessments, revision scheduling, analytics, eval report,
 packaging, sharing/collaborative editing.
 
 ## Quick start
 
-Requirements: Python 3.12, `uv`, Node 20+, npm. Docker is optional and only
-needed for the compose profile / Phase 5 rendering.
+Requirements: Python 3.12, `uv`, Node 20+, npm. Docker is optional; the Compose
+profile runs the isolated renderer. Local development can also render with a
+local Manim install:
+
+```bash
+brew install manim ffmpeg          # macOS
+cd backend && uv sync --group render
+```
+
+Without Manim, the rest of the app still runs; video clips fail with a clear
+"Manim is not installed" message. The test suite uses a deterministic stub
+renderer and does not need Manim.
 
 ```bash
 git clone <your-remote> aceflow
@@ -126,11 +143,12 @@ worker after changing provider settings.
 
 ## Deployment
 
-For a public single-host deployment with HTTPS, persistent SQLite, and a
-background worker, follow [`docs/deployment.md`](docs/deployment.md). It uses
-the existing Docker Compose stack with a same-origin Caddy reverse proxy and a
-named volume shared by the API and worker. Do not deploy this SQLite setup to
-ephemeral/serverless hosting or scale it across multiple API/worker processes.
+For a public single-host deployment with HTTPS, persistent SQLite and media, a
+planning worker, a render worker, and an isolated Manim renderer, follow
+[`docs/deployment.md`](docs/deployment.md). It uses the existing Docker Compose
+stack with a same-origin Caddy reverse proxy and a named volume shared by the
+API and workers. Do not deploy this SQLite setup to ephemeral/serverless hosting
+or scale it across multiple API/worker processes.
 
 ## Commands
 
@@ -193,10 +211,12 @@ aceflow/
   runs the API on port 8010 to keep the test hermetic.
 - Only text-based PDFs are supported. Scanned PDFs fail explicitly; OCR is not
   in Phase 1.
-- No server-side learner state, tutoring, quizzes, recommendations, Manim,
-  sharing, or eval results. Done ticks are stored only in the browser
-  (`localStorage`) and are not mastery evidence. **Generate video** is a
-  placeholder, not a renderer. `eval/` is a Phase 7 deliverable; `make eval`
+- No server-side learner state, tutoring, quizzes, recommendations, sharing, or
+  eval results. Done ticks are stored only in the browser (`localStorage`) and
+  are not mastery evidence. Concept video planning uses the configured LLM;
+  local rendering needs Manim installed. The local subprocess renderer is a
+  development convenience, not a hard security boundary; production uses the
+  isolated renderer container. `eval/` is a Phase 7 deliverable; `make eval`
   exits with a clear "not implemented" message rather than printing invented
   numbers.
 

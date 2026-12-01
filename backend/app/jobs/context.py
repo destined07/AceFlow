@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..config import Settings
 from ..llm.base import LLMClient
 from ..tracing import TraceLogger
+from ..video.render import VideoRenderer
 
 
 @dataclass(frozen=True)
@@ -20,3 +21,4 @@ class JobContext:
     settings: Settings
     tracer: TraceLogger
     job_id: str = ""
+    renderer: VideoRenderer | None = None

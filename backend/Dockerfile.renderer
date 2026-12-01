@@ -1,0 +1,57 @@
+# Isolated Manim renderer. This image intentionally has no database client,
+# no application data volume, and no public route. It accepts validated source
+# over an internal Docker network and returns one MP4.
+#
+# ManimPango and pycairo do not publish Linux wheels, so build the virtualenv
+# in a stage with Cairo/Pango headers, then copy it into a small runtime image.
+
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
+
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y \
+        build-essential \
+        python3-dev \
+        pkg-config \
+        libcairo2-dev \
+        libpango1.0-dev \
+        libglib2.0-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --group render
+
+
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y \
+        ffmpeg \
+        fonts-dejavu-core \
+        libcairo2 \
+        libpango-1.0-0 \
+        libpangoft2-1.0-0 \
+        libpangocairo-1.0-0 \
+        libgdk-pixbuf-2.0-0 \
+        shared-mime-info \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" \
+    HOME=/home/renderer \
+    PYTHONDONTWRITEBYTECODE=1 \
+    XDG_CACHE_HOME=/tmp/.cache \
+    MPLCONFIGDIR=/tmp/.mpl
+
+COPY --from=builder /app/.venv /app/.venv
+COPY app ./app
+
+RUN useradd --create-home --uid 10001 renderer \
+    && chown -R renderer:renderer /app /home/renderer
+USER renderer
+
+EXPOSE 8100
+CMD ["uvicorn", "app.renderer_service:app", "--host", "0.0.0.0", "--port", "8100", "--no-access-log"]

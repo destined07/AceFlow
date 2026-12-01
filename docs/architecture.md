@@ -12,12 +12,13 @@ boundaries, threat model, and the decisions later phases must not quietly break.
 > deterministic validator, and review/publish APIs. Phase 2 adds read-only
 > published-graph navigation, dedicated concept pages, a learner-first map with
 > an on-demand concept panel, and a secondary review UI at
-> `/studio/review/[graphId]`, without changing that schema. The learner map's
-> **Generate video** action is a placeholder that creates no job. Migration
-> `0003_demo_principal` adds `users.is_demo` for a reserved, ordinary user that
-> backs the isolated **Try demo** workspace; reset deletes only that principal
-> and its owned data. The learner overlay below remains a target schema; no
-> learner tables exist yet.
+> `/studio/review/[graphId]`. Concept videos add `video_projects` and
+> `video_clips`, a `video.plan` job, independent `video.render` jobs, persistent
+> MP4 storage, and an owner-scoped playback API. Migration `0003_demo_principal`
+> adds `users.is_demo` for a reserved, ordinary user that backs the isolated
+> **Try demo** workspace; reset deletes only that principal and its owned data.
+> The learner overlay below remains a target schema; no learner tables exist
+> yet.
 
 ## 1. System shape
 
@@ -27,19 +28,26 @@ flowchart LR
     W -->|JSON /api| A[FastAPI API]
     A -->|SQLAlchemy| D[(SQLite dev / Postgres)]
     A -->|enqueue job| D
-    K[Worker process] -->|claim + lease| D
+    K[Planning worker] -->|claim + lease| D
     K -->|structured request| L[LLM provider]
-    K -->|render only| S[Manim Docker sandbox]
+    R[Render worker] -->|claim render jobs| D
+    R -->|validated source| S[Manim renderer container]
+    R -->|MP4| M[(Media volume)]
     A -->|trace JSONL| T[(var/traces)]
     K -->|trace JSONL| T
+    R -->|trace JSONL| T
 ```
 
 - **API** owns authentication, authorization, validation, and short requests.
-- **Worker** owns long-running work: extraction, analysis, generation, rendering.
+- **Workers** own long-running work: analysis, generation, and rendering. The
+  planning worker handles `graph.generate` and `video.plan`; the render worker
+  handles `video.render` and has no Manim dependency itself.
+- **Renderer** is a separate Manim-only container on an internal network. It has
+  no database or media volume and returns only MP4 bytes.
 - **Planner** is deterministic Python. It never calls an LLM.
 - **LLM** is replaceable behind `LLMClient`; tests use `FakeLLMClient`.
 - **SQLite** is the current single-host deployment database, on a persistent
-  volume shared by API and worker. Postgres remains a future target for
+  volume shared by API and workers. Postgres remains a future target for
   multi-node/high-throughput deployments; no driver or configuration is shipped
   for it yet.
 
@@ -144,10 +152,12 @@ model auditable and simulatable.
 
 ## 3. Job flow
 
-Phase 1 has `ping` and `graph.generate`. Ingestion and PDF extraction remain
-bounded synchronous API operations; only the LLM call runs in the worker.
-Later phases add `content.generate`, `quiz.validate`, `assessment.build`, and
-`manim.render`.
+The queue now handles `ping`, `graph.generate`, `video.plan`, and
+`video.render`. Ingestion and PDF extraction remain bounded synchronous API
+operations; only LLM calls and Manim rendering run in workers. `video.plan`
+runs on the planning worker; each `video.render` job is independent and runs on
+the render worker, which sends validated source to the isolated renderer
+service.
 
 ```mermaid
 stateDiagram-v2
@@ -179,7 +189,7 @@ stateDiagram-v2
 | Tutor | Explanations and Socratic hints | Yes | Grounded text + citations |
 | Assessor | Generate, validate, grade | Yes | Question bank + rubric |
 | Validator | Independent question review | Yes, separate config | Accept/reject + reasons |
-| Visualizer | Scene plan and constrained Manim template | Yes | Scene plan JSON |
+| Video Director | Concept-grounded clip plan and constrained Manim source | Yes | Pydantic `VideoPlan` + AST validation |
 | Planner | Ranking, schedule, graph states | **No** | Deterministic Python |
 | Orchestrator | Dispatch by intent, typed state | **No** | State machine |
 
@@ -208,14 +218,22 @@ flowchart TB
     subgraph Trusted code
       API[FastAPI + validation]
       DB[(Database)]
-      WORKER[Worker]
+      WORKER[Planning worker]
+      RENDER[Render worker]
+      SANDBOX[Renderer container]
+      MEDIA[(Media volume)]
     end
     PDF -->|size/page caps, extract| API
     API -->|quoted data, no tools| LLM
     LLM -->|schema + span validation| API
     API --> DB
     DB --> WORKER
-    WORKER -->|AST allowlist + Docker limits| CODE
+    DB --> RENDER
+    WORKER -->|VideoPlan + AST validation| DB
+    RENDER -->|validated source| SANDBOX
+    SANDBOX -->|MP4 bytes only| RENDER
+    RENDER -->|MP4| MEDIA
+    RENDER -->|clip metadata| DB
     SHARED -->|sanitized render| API
 ```
 
@@ -240,7 +258,7 @@ not rely on detecting malicious sentences. We rely on:
 | SSRF | User supplies LLM base URL | Provider config is server-side only | Admin misconfiguration |
 | Resource exhaustion | 500-page PDF, huge prompt | Size/page/token/timeout/attempt caps | Cost spikes within caps |
 | Malicious PDF | Parser exploit | Pinned `pypdf`, magic-byte check, page/size/time limits | Parser 0-day |
-| Sandbox escape | Manim code imports `os` | AST allowlist, no network, read-only FS, CPU/mem/pid limits, non-root | Docker/kernel escape |
+| Sandbox escape | Manim code imports `os` | AST allowlist/denylist before execution, separate renderer container on an internal-only network, read-only rootfs, tmpfs `/tmp`, dropped capabilities, non-root, CPU/mem/pid/file limits | Docker/kernel escape; local `subprocess` mode is not a hard security boundary |
 | Answer-key leakage | Key returned in question payload | Separate public/private DTOs; tests | Serialization mistake |
 | Hallucinated grounding | Tutor cites a nonexistent span | Citation validator; label ungrounded output | Plausible but wrong paraphrase |
 | Session theft | Stolen cookie | httpOnly, Secure, SameSite=Lax, rotation, short expiry | XSS on the origin |
@@ -293,6 +311,9 @@ decisions; the development default is a local `var/traces/` directory.
 | LLM max tokens | 6,000 | Bound cost per call |
 | Job attempts | 3 | Retry transient failures |
 | Job lease | 120 s | Reclaim crashed workers |
+| Video plan | 120 s, 8,000 tokens, 1–6 clips, ≤180 s total | Bound director cost and lesson length |
+| Video render | 120 s, 1,536 MB, 200 MB output, low quality | Bound one Manim process and its files |
+| Video clips per project | 4 | Keep lessons short and render queues bounded |
 | Trace preview | 240 chars; redacted for syllabus calls | Privacy |
 
 Limits are configuration, not suggestions. A value outside its allowed range
@@ -365,8 +386,7 @@ Implemented now:
   becomes a dismissible drawer. Completion ticks are local-only.
 - The learner concept panel shows recorded overview, source quote, subtopics,
   relationships, previous/next navigation, and **Open full learning page**. The
-  **Generate video** entry opens an explicit "not available yet" dialog and
-  creates no job or stored asset.
+  **Generate video** entry opens the concept-video dialog described below.
 - `/learn/[graphId]/[conceptId]` is a directly loadable, refresh-safe concept
   page with provenance, relationship navigation, module position, and return to
   the graph with the selected concept encoded in the URL.
@@ -374,10 +394,59 @@ Implemented now:
   node editing, validation, publishing, and creating a new draft. Published maps
   are immutable and do not expose the review link in the learner map.
 
-Explicitly not in Phase 2: lesson/explanation generation, video rendering
-(including Manim), quizzes, tutoring, conversational learning, mastery/BKT,
-recommendations, revision scheduling, analytics, sharing, and collaborative
-editing. Phase 3 requires separate authorization.
+Explicitly not in Phase 2: lesson/explanation generation, quizzes, tutoring,
+conversational learning, mastery/BKT, recommendations, revision scheduling,
+analytics, sharing, and collaborative editing. Phase 3 requires separate
+authorization.
+
+## 10d. Concept video generation
+
+Implemented now:
+
+- `GET/POST /api/graphs/{graph_id}/concepts/{concept_id}/video` resolves the
+  same published (or draft) version as the learning page, records the owner,
+  graph, version, and concept, and returns the latest persisted project. A
+  second start for an active project returns that project instead of enqueuing
+  duplicates; a partial unique `active_key` makes concurrent starts safe.
+- `video.plan` stores a structured `VideoPlan`: title, summary, and per-clip
+  title, objective, narration, visual plan, duration, and Manim source. Source
+  is validated with an AST allowlist/denylist before any render job exists.
+- Each clip gets an independent `video.render` job with an idempotency key that
+  changes on retry. Render failures are recorded on the clip and do not raise,
+  so a failed clip stores its error and leaves other clips untouched; the
+  project becomes `partial`. The job allows one automatic retry only for a
+  worker that died mid-render, not for a deterministic Manim failure.
+- Successful MP4s are written atomically to
+  `<media>/<owner>/<project>/<clip>.mp4`; SQLite stores only the relative
+  filename, byte size, status, attempts, and errors. Playback is an owner-scoped
+  `FileResponse` at `/api/videos/{project}/clips/{clip}/file`, so a foreign
+  session gets 404 for both metadata and bytes.
+- `POST /api/videos/{project}/clips/{clip}/retry` retries only a failed clip
+  whose source still validates. `POST /api/videos/{project}/regenerate` creates
+  a new project from the same graph version and keeps the old project readable.
+- The UI polls only while a project is active, shows clip-level status and
+  errors, plays one clip or the successful sequence, retries failed clips, and
+  loads persisted projects on reopen.
+
+The renderer boundary is deliberately separate from the API image:
+
+- `SubprocessRenderer` is the local-development path. It writes source to a
+  disposable directory, scrubs the environment (no database URL or API key),
+  drops into a non-root process group, applies CPU/file/memory limits where the
+  OS allows, kills the whole process group on timeout, and deletes the work
+  directory. This limits accidental damage but is **not** a hard security
+  boundary against hostile native code.
+- `ServiceRenderer` is the deployment path. The render worker sends validated
+  source to an internal-only renderer container and receives one MP4. The
+  renderer has no database, no media volume, no host mount, no public port,
+  read-only rootfs, tmpfs `/tmp`, all capabilities dropped,
+  `no-new-privileges`, and CPU/memory/PID limits.
+- `StubRenderer` returns a fixture MP4 for tests and is rejected when
+  `ACEFLOW_ENVIRONMENT=production`.
+
+Residual risk: a container escape or kernel bug could still expose the renderer
+host. Keep Docker and the renderer image patched, and do not run the renderer on
+a host that also holds unrelated secrets.
 
 ## 11. Decisions
 
@@ -404,10 +473,11 @@ editing. Phase 3 requires separate authorization.
     stays focused on reading and navigation; editing and publishing live at
     `/studio/review/[graphId]`. This keeps draft mechanics out of the concept
     view without changing authorization or the graph API.
-11. **Video is an honest placeholder.** The concept view exposes the entry point
-    but no generation endpoint, job handler, storage, or renderer. The dialog
-    states that video is not available; it must not imply Manim or a future
-    renderer is wired up.
+11. **Video is a real, isolated capability.** Generated Manim is untrusted code,
+    so it is validated before storage and rendered outside the API process. The
+    API image stays Manim-free; deployment uses a separate renderer container
+    with no database or media mount. Local subprocess rendering is explicitly a
+    development convenience, not the production security boundary.
 
 ## 12. Open questions for later phases
 

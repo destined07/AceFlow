@@ -136,13 +136,47 @@ test("learn: login, open a published map, search, navigate, and return", async (
   await expect(learning).toContainText("Compute slope from two points");
   await expect(learning).toContainText("Before this");
 
-  // The video entry point is visibly present and honest about not existing.
+  // Generate a real project through the plan → render → playback pipeline.
   await learning.getByRole("button", { name: "Generate video" }).click();
-  const dialog = page.getByRole("dialog", { name: "Video is not available yet" });
+  const dialog = page.getByRole("dialog", { name: "Concept video" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("AceFlow does not render videos yet");
-  await dialog.getByRole("button", { name: "Back to the concept" }).click();
+  await expect(dialog.getByText("Turn this concept into a short animated lesson")).toBeVisible();
+  await dialog.getByRole("button", { name: "Generate video" }).click();
+
+  const progress = dialog.getByRole("progressbar", { name: "Video generation progress" });
+  await expect(progress).toBeVisible({ timeout: 30_000 });
+  await expect(progress).toHaveAttribute("aria-valuenow", "100", { timeout: 60_000 });
+
+  const clips = dialog.getByRole("list", { name: "Video clips" });
+  await expect(clips.getByRole("listitem")).toHaveCount(2);
+  const firstClip = clips.getByRole("button").nth(0);
+  const secondClip = clips.getByRole("button").nth(1);
+  await expect(firstClip).toHaveAttribute("aria-current", "true");
+  await expect(dialog.locator("video")).toHaveAttribute(
+    "src",
+    /\/api\/videos\/.+\/clips\/.+\/file/,
+  );
+
+  // Individual selection and sequential playback both move the active clip.
+  await secondClip.click();
+  await expect(secondClip).toHaveAttribute("aria-current", "true");
+  await dialog.getByRole("button", { name: "Play all" }).click();
+  await expect(firstClip).toHaveAttribute("aria-current", "true");
+  await dialog.locator("video").dispatchEvent("ended");
+  await expect(secondClip).toHaveAttribute("aria-current", "true");
+
+  await dialog.getByRole("button", { name: "Close concept video" }).click();
   await expect(dialog).toHaveCount(0);
+
+  // Revisiting the concept loads the persisted project instead of regenerating.
+  await learning.getByRole("button", { name: "Generate video" }).click();
+  const reopened = page.getByRole("dialog", { name: "Concept video" });
+  await expect(reopened.getByRole("list", { name: "Video clips" }).getByRole("listitem")).toHaveCount(
+    2,
+  );
+  await expect(reopened.getByText("Ready", { exact: true }).first()).toBeVisible();
+  await reopened.getByRole("button", { name: "Close concept video" }).click();
+  await expect(reopened).toHaveCount(0);
 
   // Pane clicks dismiss the panel; selecting again reopens it on the same node.
   await page.locator(".react-flow__pane").dispatchEvent("click");

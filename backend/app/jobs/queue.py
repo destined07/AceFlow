@@ -94,12 +94,30 @@ def _lease_token(value: datetime | str) -> str:
     return value
 
 
-def claim_job(engine: Engine, *, lease_seconds: int = 60) -> dict[str, Any] | None:
+def claim_job(
+    engine: Engine,
+    *,
+    lease_seconds: int = 60,
+    job_types: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any] | None:
     now = utcnow()
     lease = now + timedelta(seconds=lease_seconds)
     sql = CLAIM_SQL_POSTGRES if engine.dialect.name == "postgresql" else CLAIM_SQL
+    params: dict[str, Any] = {"now": now, "lease": lease}
+    if job_types:
+        placeholders = []
+        for index, job_type in enumerate(job_types):
+            key = f"job_type_{index}"
+            placeholders.append(f":{key}")
+            params[key] = job_type
+        sql = sql.replace(
+            "WHERE status = 'queued' AND run_after <= :now",
+            "WHERE status = 'queued' AND run_after <= :now AND type IN ("
+            + ", ".join(placeholders)
+            + ")",
+        )
     with engine.begin() as connection:
-        row = connection.execute(text(sql), {"now": now, "lease": lease}).mappings().first()
+        row = connection.execute(text(sql), params).mappings().first()
     if row is None:
         return None
     payload = row["payload"]

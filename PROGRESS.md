@@ -2,6 +2,83 @@
 
 Updated: 2026-12-01
 
+## Concept video generation — Manim pipeline
+
+Status: implementation complete and verified locally. This replaces the earlier
+video placeholder with a real plan → render → persist → playback pipeline while
+leaving the curriculum schema, auth, demo isolation, job queue, and learner
+routes intact.
+
+### Done
+
+- [x] Owner-scoped `VideoProject` / `VideoClip` tables, migration
+      `0004_video_generation`, and API models. Projects pin the owner, graph,
+      graph version, concept, plan job, status, and errors; clips pin position,
+      teaching content, Manim source, render status, attempts, output file, and
+      errors.
+- [x] `video.plan` uses the configured LLM to produce a structured `VideoPlan`
+      with 1–6 coherent clips. Source is AST-validated against an allowlist
+      (Manim, `math`, NumPy) and a denylist for files, processes, network,
+      introspection, LaTeX, images, and module-level code.
+- [x] One independent `video.render` job per clip with retry-specific
+      idempotency keys. Render failures are stored on the clip without raising,
+      so successful clips survive a sibling failure; project status becomes
+      `partial`, and retrying only the failed clip can finish the project. The
+      job allows one automatic retry for a crashed worker, not for a
+      deterministic Manim failure.
+- [x] MP4s are written atomically under
+      `<media>/<owner>/<project>/<clip>.mp4`; SQLite stores relative filenames
+      and metadata. Playback is an owner-scoped `FileResponse` with Range
+      support. A second app instance against the same DB and media directory
+      serves the same clips after restart.
+- [x] Explicit `POST /regenerate` and `POST /clips/{id}/retry` endpoints, active
+      project deduplication via a nullable unique key, and 404s for foreign
+      users on both metadata and bytes.
+- [x] Concept dialog now fetches existing projects, generates, polls active
+      work, shows per-clip progress and errors, plays one clip or the successful
+      sequence, retries a failed clip, regenerates, and reopens persisted work.
+- [x] Render isolation: a dedicated Manim renderer image and Compose service on
+      an internal-only network, no database or media mount, read-only rootfs,
+      tmpfs `/tmp`, dropped capabilities, `no-new-privileges`, and CPU/memory/
+      PID limits. The API image remains Manim-free; a separate render worker
+      claims only `video.render`. Local development uses a resource-limited
+      subprocess with a scrubbed environment and a documented limitation that
+      it is not a hard security boundary.
+- [x] Deterministic stub renderer for tests/E2E, with a real fixture MP4; the
+      stub is rejected in production.
+- [x] Docker Compose media volume, renderer token configuration, worker role
+      split, `.env.example`, deployment docs, architecture docs, and README
+      updates.
+
+### Verification actually run
+
+| Command | Result |
+| --- | --- |
+| `cd backend && uv run ruff check .` | passed |
+| `cd backend && uv run ruff format --check .` | passed |
+| `cd backend && uv run pytest` | **91 passed** |
+| `cd backend && uv run alembic upgrade head` (temp DB) | passed through `0004_video_generation` |
+| `cd backend && uv run alembic check` (temp DB) | "No new upgrade operations detected" |
+| `cd backend && uv run alembic downgrade base` (temp DB) | passed |
+| Real local Manim render via `SubprocessRenderer` | passed; **78,218-byte** valid MP4 |
+| Real renderer service over HTTP with token auth | passed; unauthorized **401**, authorized **200**, **39,989-byte** valid MP4 |
+| `npm --prefix frontend run lint` | passed |
+| `npm --prefix frontend run typecheck` | passed |
+| `npm --prefix frontend run test` | **26 passed** |
+| `npm --prefix frontend run build` | passed (all learner, review, and video routes) |
+| `npm run test:e2e` | **4 passed**, including generation → progress → per-clip playback → sequence → revisit |
+| `docker compose config` / image build | **not run**: Docker and Caddy binaries are absent on this machine |
+
+### Not run / incomplete
+
+- Docker/Compose/Caddy runtime validation is still unavailable locally. CI
+  builds the API, renderer, web images and starts the stack; that result must be
+  checked in CI rather than claimed here.
+- No audio track or narration voice-over; the plan stores narration text, while
+  clips are silent Manim animations.
+- The local subprocess renderer is not a security boundary for hostile code.
+  Production must use the isolated renderer service.
+
 ## Learner-flow redesign — Phase 2 UI
 
 Status: implementation complete and verified. This is a UI and flow pass on the
@@ -23,8 +100,9 @@ graph reads are unchanged.
       graph viewport is preserved.
 - [x] `/learn/[graphId]/[conceptId]` remains directly loadable and refresh-safe,
       with the same recorded content and relationship navigation.
-- [x] **Generate video** is an honest placeholder. The dialog says video is not
-      available yet, and no render job, stored asset, or Manim pipeline exists.
+- [x] **Generate video** was an honest placeholder in this pass. It has since
+      been replaced by the concept-video pipeline recorded at the top of this
+      file.
 - [x] Review, editing, validation, publishing, and new-draft creation moved to
       the secondary `/studio/review/[graphId]` route. Only drafts link there.
 - [x] Light, calm visual system replaces the dark emerald/gold theme, including

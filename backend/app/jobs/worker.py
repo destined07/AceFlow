@@ -15,6 +15,7 @@ from ..graph.validation import GraphValidationError
 from ..llm import build_llm_client
 from ..llm.base import LLMClient
 from ..tracing import TraceLogger, digest_text, preview_text
+from ..video.render import VideoRenderer, build_renderer
 from .context import JobContext
 from .handlers import HANDLERS
 from .queue import claim_job, complete_job, fail_job, requeue_expired
@@ -34,6 +35,7 @@ def _build_context(
     settings: Settings,
     llm: LLMClient,
     job_id: str = "",
+    renderer: VideoRenderer | None = None,
 ) -> JobContext:
     return JobContext(
         engine=engine,
@@ -42,6 +44,7 @@ def _build_context(
         settings=settings,
         tracer=tracer,
         job_id=job_id,
+        renderer=renderer,
     )
 
 
@@ -52,11 +55,17 @@ async def process_one(
     *,
     llm: LLMClient | None = None,
     settings: Settings | None = None,
+    renderer: VideoRenderer | None = None,
+    job_types: list[str] | tuple[str, ...] | None = None,
 ) -> bool:
     """Claim and process one job. Returns False when the queue is empty."""
     settings = settings or get_settings()
     llm = llm or build_llm_client(settings, tracer)
-    job = claim_job(engine, lease_seconds=settings.job_lease_seconds)
+    job = claim_job(
+        engine,
+        lease_seconds=settings.job_lease_seconds,
+        job_types=job_types if job_types is not None else settings.worker_job_type_list,
+    )
     if job is None:
         return False
 
@@ -94,7 +103,7 @@ async def process_one(
         )
         return True
 
-    context = _build_context(engine, tracer, settings, llm, job["id"])
+    context = _build_context(engine, tracer, settings, llm, job["id"], renderer=renderer)
     try:
         result = await handler(job["payload"], context)
     except GraphValidationError as exc:
@@ -150,12 +159,22 @@ async def run_worker(*, once: bool = False, max_jobs: int | None = None) -> int:
         init_db(engine)
     tracer = TraceLogger(settings.trace_dir)
     llm = build_llm_client(settings, tracer)
+    job_types = settings.worker_job_type_list
+    renderer = build_renderer(settings) if (not job_types or "video.render" in job_types) else None
     worker_id = f"worker-{uuid4()}"
     processed = 0
     try:
         while True:
             requeue_expired(engine)
-            did_work = await process_one(engine, tracer, worker_id, llm=llm, settings=settings)
+            did_work = await process_one(
+                engine,
+                tracer,
+                worker_id,
+                llm=llm,
+                settings=settings,
+                renderer=renderer,
+                job_types=job_types,
+            )
             if did_work:
                 processed += 1
                 if max_jobs is not None and processed >= max_jobs:

@@ -6,19 +6,25 @@ import {
   apiUrl,
   deleteEdge,
   fetchHealth,
+  generateConceptVideo,
   generateGraph,
   getConceptDetail,
+  getConceptVideo,
   getJob,
   getPublishedGraph,
+  getVideo,
   ingestPdf,
   ingestText,
   login,
   logout,
   parseJobError,
+  regenerateVideo,
   register,
+  retryVideoClip,
   searchConcepts,
   updateEdge,
   updateNode,
+  videoPlaybackUrl,
   type JobOut,
 } from "./api";
 
@@ -114,6 +120,39 @@ describe("api client", () => {
       module_id: "m/1",
       limit: "10",
     });
+  });
+
+  it("loads, generates, retries, and regenerates concept videos", async () => {
+    fetchMock.mockResolvedValueOnce(response({ id: "v1", status: "ready", clips: [] }));
+    await expect(getConceptVideo("g/1", "c 1")).resolves.toMatchObject({ id: "v1" });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_URL}/api/graphs/g%2F1/concepts/c%201/video`,
+    );
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      credentials: "include",
+      cache: "no-store",
+    });
+
+    fetchMock.mockResolvedValueOnce(response({ id: "v1", status: "queued", clips: [] }, 202));
+    await generateConceptVideo("g1", "c1");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${API_URL}/api/graphs/g1/concepts/c1/video`);
+    expect((fetchMock.mock.calls[1]?.[1] as RequestInit).method).toBe("POST");
+
+    fetchMock.mockResolvedValueOnce(response({ id: "v1", status: "generating", clips: [] }));
+    await getVideo("v/1");
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${API_URL}/api/videos/v%2F1`);
+
+    fetchMock.mockResolvedValueOnce(response({ id: "v1", status: "generating", clips: [] }, 202));
+    await retryVideoClip("v1", "c/1");
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(`${API_URL}/api/videos/v1/clips/c%2F1/retry`);
+
+    fetchMock.mockResolvedValueOnce(response({ id: "v2", status: "queued", clips: [] }, 202));
+    await regenerateVideo("v1");
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(`${API_URL}/api/videos/v1/regenerate`);
+
+    expect(videoPlaybackUrl("/api/videos/v1/clips/c1/file")).toBe(
+      `${API_URL}/api/videos/v1/clips/c1/file`,
+    );
   });
 
   it("sends credentials on reads and returns a 204 as undefined", async () => {

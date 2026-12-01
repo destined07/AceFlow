@@ -24,6 +24,10 @@ dev = [
     "pytest-cov>=6,<8",
     "ruff>=0.8,<1",
 ]
+# Installed only in the isolated renderer image, never in the API image.
+render = [
+    "manim>=0.19,<1",
+]
 
 [tool.uv]
 package = false

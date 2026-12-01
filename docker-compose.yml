@@ -18,6 +18,21 @@ x-backend-env: &backend-env
   ACEFLOW_LLM_TIMEOUT_SECONDS: ${ACEFLOW_LLM_TIMEOUT_SECONDS:-60}
   ACEFLOW_LLM_MAX_TOKENS: ${ACEFLOW_LLM_MAX_TOKENS:-6000}
   ACEFLOW_LLM_STRICT_JSON_SCHEMA: ${ACEFLOW_LLM_STRICT_JSON_SCHEMA:-true}
+  # Persistent MP4s live on the same volume as the SQLite database. The API
+  # serves them; only the renderer worker writes them.
+  ACEFLOW_VIDEO_MEDIA_DIR: /data/media
+  # Compose always uses the isolated renderer service. The `.env` value is for
+  # local `make dev`; the API image intentionally does not contain Manim.
+  ACEFLOW_VIDEO_RENDERER: service
+  ACEFLOW_VIDEO_RENDERER_URL: http://renderer:8100
+  ACEFLOW_VIDEO_RENDERER_TOKEN: ${ACEFLOW_VIDEO_RENDERER_TOKEN:-}
+  ACEFLOW_VIDEO_RENDER_QUALITY: ${ACEFLOW_VIDEO_RENDER_QUALITY:-low}
+  ACEFLOW_VIDEO_RENDER_TIMEOUT_SECONDS: ${ACEFLOW_VIDEO_RENDER_TIMEOUT_SECONDS:-120}
+  ACEFLOW_VIDEO_RENDER_MEMORY_MB: ${ACEFLOW_VIDEO_RENDER_MEMORY_MB:-1536}
+  ACEFLOW_VIDEO_RENDER_FILE_MB: ${ACEFLOW_VIDEO_RENDER_FILE_MB:-200}
+  ACEFLOW_VIDEO_PLAN_TIMEOUT_SECONDS: ${ACEFLOW_VIDEO_PLAN_TIMEOUT_SECONDS:-120}
+  ACEFLOW_VIDEO_PLAN_MAX_TOKENS: ${ACEFLOW_VIDEO_PLAN_MAX_TOKENS:-8000}
+  ACEFLOW_VIDEO_MAX_CLIPS: ${ACEFLOW_VIDEO_MAX_CLIPS:-4}
 
 services:
   api:
@@ -55,7 +70,11 @@ services:
     init: true
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # Planning stays on the API-image worker; rendering runs in the separate
+      # render-worker below so the API image never needs Manim.
+      ACEFLOW_WORKER_JOB_TYPES: graph.generate,video.plan
     volumes:
       - aceflow-data:/data
     depends_on:
@@ -72,6 +91,77 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 20s
+
+  render-worker:
+    build:
+      context: ./backend
+    init: true
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *backend-env
+      ACEFLOW_WORKER_JOB_TYPES: video.render
+    volumes:
+      - aceflow-data:/data
+    # The render worker only needs the renderer; keep it off the default
+    # network so it cannot reach the API, web server, or the internet.
+    networks:
+      - renderer-internal
+    depends_on:
+      api:
+        condition: service_healthy
+      renderer:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, sys\nme = os.getpid()\nfor pid in os.listdir('/proc'):\n    if not pid.isdigit() or int(pid) == me:\n        continue\n    try:\n        cmdline = open(f'/proc/{pid}/cmdline', 'rb').read()\n    except OSError:\n        continue\n    if b'app.worker' in cmdline:\n        sys.exit(0)\nsys.exit(1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  renderer:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.renderer
+    init: true
+    restart: unless-stopped
+    environment:
+      ACEFLOW_ENVIRONMENT: production
+      ACEFLOW_VIDEO_RENDERER_TOKEN: ${ACEFLOW_VIDEO_RENDERER_TOKEN:-}
+      ACEFLOW_VIDEO_RENDER_TIMEOUT_SECONDS: ${ACEFLOW_VIDEO_RENDER_TIMEOUT_SECONDS:-120}
+      ACEFLOW_VIDEO_RENDER_MEMORY_MB: ${ACEFLOW_VIDEO_RENDER_MEMORY_MB:-1536}
+      ACEFLOW_VIDEO_RENDER_FILE_MB: ${ACEFLOW_VIDEO_RENDER_FILE_MB:-200}
+    # No data volume, no public port, no route off the internal network.
+    networks:
+      - renderer-internal
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 2.0
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health')",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
       start_period: 20s
 
   web:
@@ -104,6 +194,10 @@ services:
     depends_on:
       - api
       - web
+
+networks:
+  renderer-internal:
+    internal: true
 
 volumes:
   aceflow-data:

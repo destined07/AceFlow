@@ -41,6 +41,21 @@ def test_enqueue_claim_complete(engine: Engine) -> None:
     assert claim_job(engine) is None
 
 
+def test_claim_job_can_be_filtered_by_worker_role(engine: Engine) -> None:
+    session = _session(engine)
+    render = enqueue_job(session, "video.render", {"clip_id": "c1"})
+    plan = enqueue_job(session, "video.plan", {"project_id": "p1"})
+    ping = enqueue_job(session, "ping", {})
+
+    first = claim_job(engine, job_types=["ping"])
+    assert first is not None and first["id"] == ping.id
+    second = claim_job(engine, job_types=["video.plan", "video.render"])
+    assert second is not None and second["id"] == render.id
+    third = claim_job(engine, job_types=["video.plan", "video.render"])
+    assert third is not None and third["id"] == plan.id
+    assert claim_job(engine, job_types=["video.render"]) is None
+
+
 def test_idempotency_key_returns_existing_job(engine: Engine) -> None:
     session = _session(engine)
     first = enqueue_job(session, "ping", {}, idempotency_key="same")

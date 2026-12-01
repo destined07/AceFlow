@@ -180,7 +180,13 @@ def ingest(client: TestClient, text: str = SYLLABUS, title: str = "Calculus") ->
     return response.json()
 
 
-def run_next_job(client: TestClient, *, llm: Any = None) -> bool:
+def run_next_job(
+    client: TestClient,
+    *,
+    llm: Any = None,
+    renderer: Any = None,
+    job_types: list[str] | None = None,
+) -> bool:
     from app.jobs import process_one
 
     return asyncio.run(
@@ -190,6 +196,8 @@ def run_next_job(client: TestClient, *, llm: Any = None) -> bool:
             "test-worker",
             llm=llm or client.app.state.llm,
             settings=client.app.state.settings,
+            renderer=renderer,
+            job_types=job_types,
         )
     )
 

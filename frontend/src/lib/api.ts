@@ -178,6 +178,42 @@ export type GraphOut = {
   validation: ValidationOut;
 };
 
+export type VideoClipStatus = "pending" | "queued" | "rendering" | "succeeded" | "failed";
+export type VideoProjectStatus = "queued" | "generating" | "ready" | "partial" | "failed";
+
+export type VideoClipOut = {
+  id: string;
+  position: number;
+  title: string;
+  objective: string;
+  narration: string;
+  visual_plan: string;
+  duration_seconds: number;
+  status: VideoClipStatus;
+  error: string | null;
+  playback_url: string | null;
+  output_bytes: number | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VideoProjectOut = {
+  id: string;
+  graph_id: string;
+  graph_version_id: string;
+  concept_id: string;
+  concept_title: string;
+  title: string;
+  summary: string | null;
+  status: VideoProjectStatus;
+  error: string | null;
+  plan_job_id: string | null;
+  clips: VideoClipOut[];
+  created_at: string;
+  updated_at: string;
+};
+
 export type NodeUpdate = {
   kind?: ConceptKind;
   title?: string;
@@ -473,6 +509,50 @@ export async function deleteEdge(graphId: string, edgeId: string): Promise<void>
     `/api/graphs/${encodeURIComponent(graphId)}/edges/${encodeURIComponent(edgeId)}`,
     { method: "DELETE" },
   );
+}
+
+export async function getConceptVideo(
+  graphId: string,
+  conceptId: string,
+): Promise<VideoProjectOut> {
+  return request<VideoProjectOut>(
+    `/api/graphs/${encodeURIComponent(graphId)}/concepts/${encodeURIComponent(conceptId)}/video`,
+  );
+}
+
+export async function generateConceptVideo(
+  graphId: string,
+  conceptId: string,
+): Promise<VideoProjectOut> {
+  return request<VideoProjectOut>(
+    `/api/graphs/${encodeURIComponent(graphId)}/concepts/${encodeURIComponent(conceptId)}/video`,
+    { method: "POST" },
+  );
+}
+
+export async function getVideo(projectId: string): Promise<VideoProjectOut> {
+  return request<VideoProjectOut>(`/api/videos/${encodeURIComponent(projectId)}`);
+}
+
+export async function retryVideoClip(
+  projectId: string,
+  clipId: string,
+): Promise<VideoProjectOut> {
+  return request<VideoProjectOut>(
+    `/api/videos/${encodeURIComponent(projectId)}/clips/${encodeURIComponent(clipId)}/retry`,
+    { method: "POST" },
+  );
+}
+
+export async function regenerateVideo(projectId: string): Promise<VideoProjectOut> {
+  return request<VideoProjectOut>(`/api/videos/${encodeURIComponent(projectId)}/regenerate`, {
+    method: "POST",
+  });
+}
+
+/** Absolute URL for an authenticated clip stream; the session cookie is sent by the player. */
+export function videoPlaybackUrl(playbackPath: string): string {
+  return apiUrl(playbackPath);
 }
 
 /** Failed generation jobs store a JSON string with code/message/issues. */

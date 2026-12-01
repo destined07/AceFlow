@@ -38,6 +38,22 @@ class Settings(BaseSettings):
     job_poll_seconds: float = Field(default=1.0, gt=0, le=60)
     job_lease_seconds: int = Field(default=120, gt=0, le=3600)
     job_max_attempts: int = Field(default=3, gt=0, le=10)
+    # Empty means "claim every job type" for local development. Deployment
+    # workers narrow this so the API image never claims Manim render jobs.
+    worker_job_types: str = ""
+
+    video_media_dir: Path = Path("var/media")
+    video_renderer: Literal["subprocess", "service", "stub"] = "subprocess"
+    video_renderer_url: str | None = None
+    video_renderer_token: str | None = None
+    video_manim_command: str = "manim"
+    video_render_quality: Literal["low", "medium", "high"] = "low"
+    video_render_timeout_seconds: float = Field(default=120, gt=0, le=600)
+    video_render_memory_mb: int = Field(default=1536, gt=128, le=8192)
+    video_render_file_mb: int = Field(default=200, gt=1, le=2048)
+    video_plan_timeout_seconds: float = Field(default=120, gt=0, le=300)
+    video_plan_max_tokens: int = Field(default=8000, gt=0, le=8192)
+    video_max_clips: int = Field(default=4, ge=1, le=8)
 
     session_ttl_hours: int = Field(default=168, gt=0, le=720)
     session_cookie_name: str = "aceflow_session"
@@ -82,6 +98,10 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     @property
+    def worker_job_type_list(self) -> list[str]:
+        return [item.strip() for item in self.worker_job_types.split(",") if item.strip()]
+
+    @property
     def secure_cookies(self) -> bool:
         if self.session_cookie_secure is not None:
             return self.session_cookie_secure
@@ -96,6 +116,8 @@ class Settings(BaseSettings):
                     raise ValueError("production CORS origins must use HTTPS")
         if self.session_cookie_samesite == "none" and not self.secure_cookies:
             raise ValueError("SameSite=none requires secure cookies")
+        if self.environment == "production" and self.video_renderer == "stub":
+            raise ValueError("the stub video renderer is not allowed in production")
         return self
 
 

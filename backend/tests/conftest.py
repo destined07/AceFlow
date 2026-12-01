@@ -22,6 +22,8 @@ def settings(tmp_path: Path) -> Settings:
         trace_dir=tmp_path / "traces",
         llm_provider="fake",
         job_poll_seconds=0.01,
+        video_media_dir=tmp_path / "media",
+        video_renderer="stub",
     )
 
 

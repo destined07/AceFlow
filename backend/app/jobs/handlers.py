@@ -9,6 +9,7 @@ from ..graph.analyst import build_repair_messages, generate_proposal
 from ..graph.service import load_document, persist_generated_graph
 from ..graph.validation import ensure_valid, validate_proposal
 from ..models import utcnow
+from ..video.jobs import VIDEO_HANDLERS
 from .context import JobContext
 
 Handler = Callable[[dict[str, Any], JobContext], Awaitable[dict[str, Any]]]
@@ -60,4 +61,5 @@ async def handle_graph_generate(payload: dict[str, Any], context: JobContext) ->
 HANDLERS: dict[str, Handler] = {
     "ping": handle_ping,
     "graph.generate": handle_graph_generate,
+    **VIDEO_HANDLERS,
 }

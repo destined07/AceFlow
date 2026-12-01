@@ -81,7 +81,7 @@ test("studio: generate a learning map, review, publish, and draft", async ({ pag
   await expect(page.getByText("Draft", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Review" })).toBeVisible();
 
-  // Search, read the learning panel, and open the honest video placeholder.
+  // Search, read the learning panel, and open the real video workflow.
   await page.getByLabel("Search concepts").fill("Slope");
   await page.getByRole("button", { name: /Locate Slope as a rate of change/ }).click();
   const learning = page.locator('[aria-label="Concept learning"]').first();
@@ -89,9 +89,13 @@ test("studio: generate a learning map, review, publish, and draft", async ({ pag
   await expect(learning).toContainText("From your syllabus");
   await expect(learning).toContainText("Compute slope from two points");
   await learning.getByRole("button", { name: "Generate video" }).click();
-  await expect(page.getByRole("dialog", { name: "Video is not available yet" })).toBeVisible();
-  await expect(page.getByText("Nothing is generated, queued, or stored today.")).toBeVisible();
-  await page.getByRole("button", { name: "Back to the concept" }).click();
+  const videoDialog = page.getByRole("dialog", { name: "Concept video" });
+  await expect(videoDialog).toBeVisible();
+  await expect(
+    videoDialog.getByText("Turn this concept into a short animated lesson"),
+  ).toBeVisible();
+  await videoDialog.getByRole("button", { name: "Close concept video" }).click();
+  await expect(videoDialog).toHaveCount(0);
   await page.getByRole("button", { name: "Close concept" }).click();
 
   // Review tools live behind the secondary review route.

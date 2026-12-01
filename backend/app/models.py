@@ -55,6 +55,9 @@ class User(Base):
     graphs: Mapped[list[CurriculumGraph]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
     )
+    video_projects: Mapped[list[VideoProject]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
 
 
 class Session(Base):
@@ -305,4 +308,109 @@ class ConceptEdge(Base):
             name="uq_concept_edge_pair",
         ),
         Index("ix_concept_edges_version_status", "graph_version_id", "status"),
+    )
+
+
+class VideoProject(Base):
+    """One generated, replaysafe video for a concept in a graph version.
+
+    Projects are owned independently of the graph so playback authorization can
+    be checked with a single indexed lookup. ``active_key`` keeps two requests
+    from starting duplicate plans for the same concept at the same time.
+    """
+
+    __tablename__ = "video_projects"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    graph_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("curriculum_graphs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    graph_version_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("graph_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    concept_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("concept_nodes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    concept_title: Mapped[str] = mapped_column(String(200), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False, index=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    active_key: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)
+    plan_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    owner: Mapped[User] = relationship(back_populates="video_projects")
+    clips: Mapped[list[VideoClip]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="VideoClip.position",
+    )
+
+    __table_args__ = (
+        Index("ix_video_projects_owner_created", "owner_id", "created_at"),
+        Index(
+            "ix_video_projects_concept_version",
+            "owner_id",
+            "graph_id",
+            "graph_version_id",
+            "concept_id",
+        ),
+    )
+
+
+class VideoClip(Base):
+    """A single independently rendered scene within a video plan."""
+
+    __tablename__ = "video_clips"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("video_projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    narration: Mapped[str] = mapped_column(Text, nullable=False)
+    visual_plan: Mapped[str] = mapped_column(Text, nullable=False)
+    duration_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    manim_source: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False, index=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_filename: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    output_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    render_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    render_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    project: Mapped[VideoProject] = relationship(back_populates="clips")
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "position", name="uq_video_clip_position"),
+        Index("ix_video_clips_project_status", "project_id", "status"),
     )

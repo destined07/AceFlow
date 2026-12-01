@@ -206,11 +206,12 @@ export function ConceptLearning({
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
                   Learn this with a video
                   <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
-                    Coming soon
+                    Manim
                   </span>
                 </p>
                 <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                  A short animated walkthrough. AceFlow does not generate videos yet.
+                  A short animated walkthrough, planned from this concept and rendered as real
+                  clips.
                 </p>
               </div>
             </div>
@@ -390,11 +391,15 @@ export function ConceptLearning({
         )}
       </div>
 
-      <VideoDialog
-        open={videoOpen}
-        title={node.title}
-        onClose={() => setVideoOpen(false)}
-      />
+      {videoOpen ? (
+        <VideoDialog
+          key={`${graph.id}:${node.id}`}
+          graphId={graph.id}
+          conceptId={node.id}
+          title={node.title}
+          onClose={() => setVideoOpen(false)}
+        />
+      ) : null}
     </article>
   );
 }
